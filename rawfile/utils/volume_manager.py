@@ -1,5 +1,6 @@
 import shutil
 import time
+from contextlib import suppress
 from enum import Enum
 from glob import glob
 from os.path import basename, dirname, getsize
@@ -33,6 +34,11 @@ from utils.snapshot_manager import manager as snapshot_manager
 class VolumeSource(int, Enum):
     snapshot = 1
     volume = 2
+
+
+def clone_source_snapshot(volume_id: str) -> str:
+    """Name of the temporary snapshot of the source volume a clone is created from"""
+    return f"{volume_id}-clone-source"
 
 
 class VolumeStats(TypedDict):
@@ -80,7 +86,7 @@ class VolumeManager:
                 source_volume_id, snapshot_name = source_id.rsplit("/", 1)
             elif source_type == VolumeSource.volume and source_id:
                 source_volume_id = source_id
-                snapshot_name = f"{volume_id}-clone-source"
+                snapshot_name = clone_source_snapshot(volume_id)
                 source_volume_id = source_id
                 source_meta = metadata_or(source_id)
                 if not source_meta.get("ready", False):
@@ -109,6 +115,8 @@ class VolumeManager:
             with VolLock(volume_id):
                 img_file = img_data_dir / "disk.img"
                 if img_file.exists() and getsize(img_file) >= size:
+                    # A previous attempt may have stopped before marking it ready
+                    patch_metadata(volume_id, storage_pool, {"ready": True})
                     return
                 snapshots_dir = Path(img_data_dir.joinpath("snapshots"))
                 snapshots_dir.mkdir(exist_ok=True, parents=True)
@@ -166,6 +174,28 @@ class VolumeManager:
                     volume_id=source_volume_id, name=snapshot_name, temporary=True
                 )
         logger.info("Initialized volume", volume_id=volume_id, size=size)
+
+    def get_allocated_space(
+        self,
+        volume_id: str,
+        source_type: VolumeSource | None = None,
+        source_id: str | None = None,
+    ) -> int:
+        """Get the space create_volume took so far for the volume
+
+        That is its image and, for a clone, the temporary snapshot of its source.
+        """
+        allocated = 0
+        # The image isn't there (or known) before create_volume gets to it
+        with suppress(FileNotFoundError, KeyError):
+            allocated += stat(img_file(volume_id))["physical_size"]
+        if source_type == VolumeSource.volume and source_id:
+            # Nor the snapshot, which is deleted once the clone is done or failed
+            with suppress(FileNotFoundError):
+                snapshots = snapshots_dir(source_id, temporary=True)
+                snapshot = snapshots / f"{clone_source_snapshot(volume_id)}.img"
+                allocated += stat(snapshot)["physical_size"]
+        return allocated
 
     def destroy_volume(self, volume_id, dry_run=False):
         def rmdir(path: Path):
