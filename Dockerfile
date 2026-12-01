@@ -2,9 +2,6 @@
 # rawfile-localpv container image, built on Red Hat Hummingbird FIPS images.
 #
 # Stages:
-#   xfs-donor - xfsprogs is not packaged for Hummingbird; take Fedora's build
-#               (glibc 2.42 < Hummingbird's 2.43, so ABI-compatible) plus the
-#               few shared libs it needs that Hummingbird does not ship.
 #   runtime   - hi/python:<ver>-fips: FIPS-enabled Python runtime. Ships no
 #               shell or package manager, so the OS tools rawfile shells out to
 #               are added with `dnf --installroot` in the builder (keeping the
@@ -31,17 +28,6 @@
 # instead of guessing a base; the check directive at the top of this file
 # silences the linter warning about that.
 ARG BASE_IMAGE
-
-# registry.fedoraproject.org/fedora:43
-FROM registry.fedoraproject.org/fedora:43@sha256:0acca761d5c919be62a2aca30b5f8cb0b72a4d806ea22a8748292b2a6d87e37e AS xfs-donor
-RUN dnf -q -y --setopt=install_weak_deps=0 install xfsprogs && \
-    mkdir -p /out/usr/local/bin /out/usr/lib64 && \
-    cp -a /usr/sbin/mkfs.xfs /usr/sbin/xfs_growfs /usr/sbin/xfs_freeze \
-          /usr/sbin/xfs_io /usr/sbin/xfs_info /usr/sbin/xfs_db /usr/sbin/xfs_repair \
-          /out/usr/local/bin/ && \
-    cp -a /usr/lib64/libinih.so.* /usr/lib64/liburcu.so.* \
-          /usr/lib64/liburcu-common.so.* /usr/lib64/libedit.so.* \
-          /out/usr/lib64/
 
 # registry.access.redhat.com/hi/python:3.14-fips
 FROM registry.access.redhat.com/hi/python:3.14-fips@sha256:6440a8d7c7f8ac513a4c061950ea883c0157e9f9a36e7aca4c3b723782fa7e04 AS runtime
@@ -102,24 +88,22 @@ RUN cd $PYSETUP_PATH && \
     python -m compileall -q -j0 --invalidation-mode checked-hash "$VENV_PATH" /rawfile
 
 # Assemble the runtime rootfs: the runtime image plus the OS tools rawfile
-# needs (sh/bash, mount/umount/losetup/blkid/findmnt/blockdev/fsfreeze, ext4
-# and btrfs tooling, cp --reflink) and Fedora's xfsprogs.
+# needs (sh/bash, mount/umount/losetup/blkid/findmnt/blockdev/fsfreeze, ext4,
+# xfs and btrfs tooling, cp --reflink).
 COPY --from=runtime / /rootfs
 RUN dnf -q -y \
     --installroot=/rootfs \
     --releasever="$(. /etc/os-release && echo "$VERSION_ID")" \
     --setopt=install_weak_deps=0 \
     --setopt=tsflags=nodocs \
-    install bash coreutils util-linux e2fsprogs btrfs-progs ncurses-libs && \
+    install bash coreutils util-linux e2fsprogs xfsprogs btrfs-progs ncurses-libs && \
     dnf -q -y --installroot=/rootfs remove python3-pip && \
     dnf -q -y --installroot=/rootfs clean all && \
     rm -rf /rootfs/var/cache/dnf /rootfs/var/cache/libdnf5 /rootfs/var/log/dnf* /rootfs/var/log/hawkey* /rootfs/var/lib/dnf && \
     rm -rf /rootfs/usr/share/locale/* && \
     find /rootfs/usr/lib64/python3.* -name '*.opt-[12].pyc' -delete
-COPY --from=xfs-donor /out/ /rootfs/
 
-# Make sure the tools rawfile shells out to are present and resolvable (catches
-# e.g. a Fedora-provided xfsprogs binary missing a shared library).
+# Make sure the tools rawfile shells out to are present and resolvable.
 RUN chroot /rootfs /bin/bash -eu <<'EOF'
 for b in bash mount umount losetup blkid findmnt blockdev fsfreeze cp \
          mkfs.ext4 resize2fs mkfs.btrfs btrfs \
