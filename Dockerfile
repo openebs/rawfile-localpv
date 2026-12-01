@@ -90,10 +90,17 @@ RUN cd $PYSETUP_PATH && \
 # Assemble the runtime rootfs: the runtime image plus the OS tools rawfile
 # needs (sh/bash, mount/umount/losetup/blkid/findmnt/blockdev/fsfreeze, ext4,
 # xfs and btrfs tooling, cp --reflink).
+# The builder's dnf repo and releasever must match the runtime rootfs, so fail
+# early if the two pins drifted onto different Hummingbird publishes.
 COPY --from=runtime / /rootfs
-RUN dnf -q -y \
+RUN builder="$(. /etc/os-release && echo "$VERSION_ID")" && \
+    runtime="$(. /rootfs/etc/os-release && echo "$VERSION_ID")" && \
+    if [ "$builder" != "$runtime" ]; then \
+      echo "Hummingbird version mismatch: builder $builder, runtime $runtime" >&2; exit 1; \
+    fi && \
+    dnf -q -y \
     --installroot=/rootfs \
-    --releasever="$(. /etc/os-release && echo "$VERSION_ID")" \
+    --releasever="$runtime" \
     --setopt=install_weak_deps=0 \
     --setopt=tsflags=nodocs \
     install bash coreutils util-linux e2fsprogs xfsprogs btrfs-progs ncurses-libs && \
