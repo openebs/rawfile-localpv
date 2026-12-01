@@ -74,16 +74,12 @@ RUN python -m \
 # debug symbols from the extension modules.
 # Then precompile bytecode: the runtime sets PYTHONDONTWRITEBYTECODE and Poetry
 # does not compile, so without this every process compiles all sources at
-# startup (e.g. kubernetes' 4MB core_v1_api.py) and the compiler's peak memory
-# stays resident (~55MiB RSS per process). checked-hash keeps the .pyc valid
-# regardless of the file mtimes after COPY.
-# kubernetes>=37 also ships a full asyncio client (kubernetes/aio, ~38MiB of
-# source, ~23MiB more once compiled); rawfile only uses the sync client and
-# nothing else imports it, so drop it.
+# startup and the compiler's peak memory stays resident (~55MiB RSS per
+# process). checked-hash keeps the .pyc valid regardless of the file mtimes
+# after COPY.
 RUN cd $PYSETUP_PATH && \
     poetry sync --only main --no-root && \
     python -m pip uninstall -y pip setuptools wheel && \
-    rm -rf "$VENV_PATH"/lib/python3.*/site-packages/kubernetes/aio && \
     find "$VENV_PATH" /rawfile -name '*.so*' -type f -exec strip --strip-unneeded '{}' + && \
     python -m compileall -q -j0 --invalidation-mode checked-hash "$VENV_PATH" /rawfile
 
