@@ -8,3 +8,5 @@ rawfile/**/*.so
 !pyproject.toml
 !docker-entrypoint.sh
 !poetry.lock
+# COPY LICENSE /licenses/ in the production stage needs this un-ignored.
+!LICENSE
