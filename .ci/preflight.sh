@@ -26,7 +26,7 @@ PLATFORMS="${PREFLIGHT_PLATFORMS:-linux/$(docker version -f '{{.Server.Arch}}')}
 # BasedOnUbi: the production stage is FROM scratch with the rootfs copied in, so
 # none of the base image's layer hashes survive for Red Hat's catalog lookup to
 # match. Every other check passes today and is expected to keep passing.
-ALLOWED_FAILURES="${PREFLIGHT_ALLOWED_FAIL	URES:-RunAsNonRoot,BasedOnUbi}"
+ALLOWED_FAILURES="${PREFLIGHT_ALLOWED_FAILURES:-RunAsNonRoot,BasedOnUbi}"
 ARTIFACTS="${PREFLIGHT_ARTIFACTS:-${TMPDIR:-/tmp}/rawfile-preflight}"
 REGISTRY_PORT="${PREFLIGHT_REGISTRY_PORT:-5000}"
 REGISTRY="rawfile-preflight-registry"
