@@ -2,15 +2,20 @@
 # rawfile-localpv container image, built on Red Hat Hummingbird FIPS images.
 #
 # Stages:
-#   runtime   - hi/python:<ver>-fips: FIPS-enabled Python runtime. Ships no
-#               shell or package manager, so the OS tools rawfile shells out to
-#               are added with `dnf --installroot` in the builder (keeping the
-#               rpmdb consistent) and the result becomes the final image.
+#   runtime   - hi/core-runtime:<glibc>-openssl-fips: glibc, bash, coreutils
+#               and the FIPS-enabled OpenSSL. Ships no package manager, so
+#               Python and the OS tools rawfile shells out to are added with
+#               `dnf --installroot` in the builder (keeping the rpmdb
+#               consistent).
 #   builder   - BASE_IMAGE (Dockerfile.base: builder image, toolchain, Poetry
 #               and the grpcio wheel compiled against the FIPS OpenSSL) plus
 #               the Python deps, the cffi fallocate helper, the protobuf stubs
 #               and the assembled runtime rootfs.
-#   production- the assembled rootfs, venv and application.
+#   production- the runtime image plus what the builder added to it, the venv
+#               and the application.
+#
+# The final image is built on the runtime image, rather than from scratch, to
+# keep its Red Hat layers for container certification (preflight BasedOnUbi).
 #
 # Build with .ci/build.sh, which supplies BASE_IMAGE (see .ci/common).
 #
@@ -29,8 +34,8 @@
 # silences the linter warning about that.
 ARG BASE_IMAGE
 
-# registry.access.redhat.com/hi/python:3.14-fips
-FROM registry.access.redhat.com/hi/python:3.14-fips@sha256:6440a8d7c7f8ac513a4c061950ea883c0157e9f9a36e7aca4c3b723782fa7e04 AS runtime
+# registry.access.redhat.com/hi/core-runtime:2.43-openssl-fips
+FROM registry.access.redhat.com/hi/core-runtime:2.43-openssl-fips@sha256:88195e6df9724713c8698af76ccf88e21c7bf24c7e006562a7e803b376c8db1e AS runtime
 
 FROM ${BASE_IMAGE} AS builder
 WORKDIR $PYSETUP_PATH
@@ -83,24 +88,29 @@ RUN cd $PYSETUP_PATH && \
     find "$VENV_PATH" /rawfile -name '*.so*' -type f -exec strip --strip-unneeded '{}' + && \
     python -m compileall -q -j0 --invalidation-mode checked-hash "$VENV_PATH" /rawfile
 
-# Assemble the runtime rootfs: the runtime image plus the OS tools rawfile
-# needs (sh/bash, mount/umount/losetup/blkid/findmnt/blockdev/fsfreeze, ext4,
+# Assemble the runtime rootfs: the runtime image plus Python and the OS tools
+# rawfile needs (mount/umount/losetup/blkid/findmnt/blockdev/fsfreeze, ext4,
 # xfs and btrfs tooling, cp --reflink).
 # The builder's dnf repo and releasever must match the runtime rootfs, so fail
 # early if the two pins drifted onto different Hummingbird publishes.
+# The venv and grpcio were built with the builder's Python, so the runtime gets
+# that exact build rather than the repo's latest.
 COPY --from=runtime / /rootfs
 RUN builder="$(. /etc/os-release && echo "$VERSION_ID")" && \
     runtime="$(. /rootfs/etc/os-release && echo "$VERSION_ID")" && \
     if [ "$builder" != "$runtime" ]; then \
       echo "Hummingbird version mismatch: builder $builder, runtime $runtime" >&2; exit 1; \
     fi && \
+    python="$(rpm -q --qf '%{VERSION}-%{RELEASE}' python3)" && \
     dnf -q -y \
     --installroot=/rootfs \
     --releasever="$runtime" \
     --setopt=install_weak_deps=0 \
     --setopt=tsflags=nodocs \
-    install bash coreutils util-linux e2fsprogs xfsprogs btrfs-progs ncurses-libs && \
-    dnf -q -y --installroot=/rootfs remove python3-pip && \
+    install "python3-$python" util-linux e2fsprogs xfsprogs btrfs-progs ncurses-libs && \
+    if [ "$(rpm --root /rootfs -q python3)" != "$(rpm -q python3)" ]; then \
+      echo "Python mismatch: builder $(rpm -q python3), runtime $(rpm --root /rootfs -q python3)" >&2; exit 1; \
+    fi && \
     dnf -q -y --installroot=/rootfs clean all && \
     rm -rf /rootfs/var/cache/dnf /rootfs/var/cache/libdnf5 /rootfs/var/log/dnf* /rootfs/var/log/hawkey* /rootfs/var/lib/dnf && \
     rm -rf /rootfs/usr/share/locale/* && \
@@ -120,8 +130,14 @@ for b in bash mount umount losetup blkid findmnt blockdev fsfreeze cp \
 done
 EOF
 
-FROM scratch AS production
-COPY --from=builder /rootfs/ /
+# Only what differs from the runtime image goes into the final image: rewriting
+# the runtime's own files in a new layer fails certification (HasModifiedFiles).
+RUN --mount=from=runtime,target=/runtime \
+    dnf -q -y --setopt=install_weak_deps=0 install rsync && \
+    rsync -aH --checksum --compare-dest=/runtime/ /rootfs/ /delta/
+
+FROM runtime AS production
+COPY --from=builder /delta/ /
 
 ENV PATH=/opt/pysetup/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PYTHONUNBUFFERED=1 \
