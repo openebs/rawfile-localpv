@@ -55,6 +55,12 @@ jobs:
       - skip
     if: ${{ needs.skip.outputs.skip-check != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.docs-only == 'false') }}
     uses: ./.github/workflows/k8s.yml
+  preflight:
+    needs:
+      - changes
+      - skip
+    if: ${{ needs.skip.outputs.skip-check != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.docs-only == 'false') }}
+    uses: ./.github/workflows/preflight.yml
   ci:
     # Always run so this check reports an explicit success/failure: GitHub treats
     # a skipped required check as passing, so this must never be skipped.
@@ -63,6 +69,7 @@ jobs:
       - skip
       - helm-ci
       - k8s-ci
+      - preflight
     runs-on: ubuntu-latest
     steps:
       - name: CI succeeded

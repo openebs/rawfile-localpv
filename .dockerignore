@@ -8,3 +8,4 @@ rawfile/**/*.so
 !pyproject.toml
 !docker-entrypoint.sh
 !poetry.lock
+!LICENSE

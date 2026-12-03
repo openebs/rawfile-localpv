@@ -132,6 +132,9 @@ ENV PATH=/opt/pysetup/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bi
 COPY --from=builder /opt/pysetup/.venv /opt/pysetup/.venv
 COPY --from=builder /rawfile /rawfile
 COPY docker-entrypoint.sh /docker-entrypoint.sh
+# /licenses is where Red Hat container certification expects the image to carry
+# its terms; the directory must exist and hold at least one non-empty file.
+COPY LICENSE /licenses/
 
 # Fail the build if FIPS mode is not active and enforced in the final image.
 RUN python - <<'EOF'
@@ -155,6 +158,18 @@ WORKDIR /rawfile
 ARG IMAGE_TAG
 ARG PROVISIONER_VERSION
 ENV PROVISIONER_VERSION=${PROVISIONER_VERSION}
+
+# Labels required by Red Hat (OpenShift) container certification.
+LABEL name="openebs/rawfile-localpv" \
+      vendor="OpenEBS" \
+      maintainer="OpenEBS Maintainers" \
+      version="${PROVISIONER_VERSION:-develop}" \
+      release="${IMAGE_TAG:-develop}" \
+      summary="OpenEBS RawFile LocalPV CSI Driver" \
+      description="CSI driver that provisions local persistent volumes as raw files on a host filesystem, attached to pods through loop devices" \
+      url="https://openebs.io" \
+      io.k8s.display-name="OpenEBS RawFile LocalPV Driver" \
+      io.k8s.description="CSI driver that provisions local persistent volumes as raw files on a host filesystem, attached to pods through loop devices"
 
 # rawfile mounts and loop-attaches devices; the pod runs privileged as root.
 USER 0
