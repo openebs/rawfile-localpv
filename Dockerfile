@@ -172,12 +172,7 @@ ARG IMAGE_TAG
 ARG PROVISIONER_VERSION
 ENV PROVISIONER_VERSION=${PROVISIONER_VERSION}
 
-# Labels required by Red Hat (OpenShift) container certification. `version` is
-# the release being shipped and `release` the build of it, so they come from
-# different sources: PROVISIONER_VERSION is the project version from
-# pyproject.toml, IMAGE_TAG is what .ci/build.sh tags the image with (the short
-# commit sha for branch builds, the git tag for releases). Both must be
-# non-empty, hence the defaults for a bare `docker build` that passes neither.
+# Labels required by Red Hat (OpenShift) container certification.
 LABEL name="openebs/rawfile-localpv" \
       vendor="OpenEBS" \
       maintainer="OpenEBS Maintainers" \
