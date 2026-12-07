@@ -197,6 +197,26 @@ class VolumeManager:
                 allocated += stat(snapshot)["physical_size"]
         return allocated
 
+    def discard_volume(
+        self,
+        volume_id: str,
+        source_type: VolumeSource | None = None,
+        source_id: str | None = None,
+    ):
+        """Remove a volume create_volume didn't finish, and the space it took so far
+
+        Its task must not be running anymore.
+        """
+        if source_type == VolumeSource.volume and source_id:
+            # Only left if an attempt couldn't delete it, and the source may be gone
+            with suppress(FileNotFoundError):
+                snapshot_manager.delete_snapshot(
+                    volume_id=source_id,
+                    name=clone_source_snapshot(volume_id),
+                    temporary=True,
+                )
+        self.destroy_volume(volume_id)
+
     def destroy_volume(self, volume_id, dry_run=False):
         def rmdir(path: Path):
             try:
@@ -223,7 +243,9 @@ class VolumeManager:
                 volume_id=volume_id,
                 snapshots=total_snapshots,
             )
-        Path(img_file(volume_id)).unlink(missing_ok=True)
+        # A volume discarded before create_volume got to its image doesn't have one
+        with suppress(KeyError):
+            Path(img_file(volume_id)).unlink(missing_ok=True)
         if not len(temp_snapshots):
             rmdir(snapshots_dir(volume_id, temporary=True))
             if not len(snapshots):
