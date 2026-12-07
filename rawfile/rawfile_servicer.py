@@ -269,36 +269,47 @@ class RawFileControllerServicer(csi_pb2_grpc.ControllerServicer):
                 "Snapshotting capabilities are disabled.",
             )
 
+        task_args = (
+            request.name,
+            size,
+            storage_pool,
+            thin_provision,
+            freezefs,
+            copy_on_write,
+            source_type,
+            source_id,
+        )
+        # Looked up before the metadata, so that a task finishing in between isn't taken
+        # for one that stopped: it's only removed once it's done
+        task_id = self._task_manager.hash_task_info(TaskName.CREATE_VOLUME, *task_args)
+        is_creating = self._task_manager.get_task(task_id) is not None
         meta = metadata_or(request.name)
         is_ready = meta.get("ready", False)
-        # On a retry, the pool's capacity already excludes the space this volume took so
-        # far (e.g. a clone still being copied): only the rest of it has to fit, and
-        # nothing more once it's ready.
-        if (
-            not is_ready
-            and utils.storage_pool.get_capacity(storage_pool)
-            + volume_manager.get_allocated_space(request.name, source_type, source_id)
-            < required_space
-        ):
-            context.abort(
-                grpc.StatusCode.RESOURCE_EXHAUSTED,
-                "Insufficient disk space (Cloning a volume requires at least 3× the volume size).",
-            )
-        # Restart the task of a volume left not ready, in case it ran out of retries
-        # (a no-op while it's still pending). A deleted volume kept for its snapshots
-        # stays as it is: the GC would remove a volume created over it.
-        if not is_ready and "deleted_at" not in meta:
-            self._task_manager.run_task(
-                TaskName.CREATE_VOLUME,
-                request.name,
-                size,
-                storage_pool,
-                thin_provision,
-                freezefs,
-                copy_on_write,
-                source_type,
-                source_id,
-            )
+        # A deleted volume kept for its snapshots stays as it is: the GC would remove a
+        # volume created over it.
+        is_deleted = "deleted_at" in meta
+        # While its task is pending, running or to be retried, just wait for the volume:
+        # the task can't be stopped. Otherwise (re)start it, if the volume still fits.
+        if not (is_ready or is_creating):
+            # On a retry, the pool's capacity already excludes the space this volume
+            # took so far: only the rest of it has to fit.
+            if (
+                utils.storage_pool.get_capacity(storage_pool)
+                + volume_manager.get_allocated_space(
+                    request.name, source_type, source_id
+                )
+                < required_space
+            ):
+                if meta and not is_deleted:
+                    # Don't leave it behind, the CO may create it on another node
+                    volume_manager.discard_volume(request.name, source_type, source_id)
+                context.abort(
+                    grpc.StatusCode.RESOURCE_EXHAUSTED,
+                    "Insufficient disk space (Cloning a volume requires at least 3× the volume size).",
+                )
+            # Start its task, or start it again if it ran out of retries
+            if not is_deleted:
+                self._task_manager.run_task(TaskName.CREATE_VOLUME, *task_args)
         start_time = time.time()
         logger.info(
             "Waiting for volume to be ready", name=request.name, is_ready=is_ready

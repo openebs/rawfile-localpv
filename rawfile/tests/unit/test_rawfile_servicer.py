@@ -40,9 +40,16 @@ class Context:
 
 
 class TaskManager:
+    # Keeps the tasks it ran, as if they were still pending
     def __init__(self, on_run=lambda: None):
         self.runs = []
         self._on_run = on_run
+
+    def hash_task_info(self, *args):
+        return args
+
+    def get_task(self, task_id):
+        return {"state": "Running"} if task_id in self.runs else None
 
     def run_task(self, *args):
         self.runs.append(args)
@@ -146,6 +153,19 @@ def test_retry_of_created_volume_ignores_capacity(meta_file, capacity):
     assert task_manager.runs == []
 
 
+def test_retry_waits_for_volume_still_being_created(meta_file, capacity):
+    # e.g. copying the data without CoW takes longer than a CreateVolume call
+    task_manager = TaskManager(on_run=lambda: write_meta(meta_file, ready=False))
+    capacity(SIZE)
+    assert create_volume(task_manager) == grpc.StatusCode.DEADLINE_EXCEEDED
+
+    # Even if it doesn't fit anymore: the task can't be stopped
+    capacity(0)
+    assert create_volume(task_manager) == grpc.StatusCode.DEADLINE_EXCEEDED
+    assert len(task_manager.runs) == 1
+    assert meta_file.exists()
+
+
 @pytest.mark.parametrize(
     "source, rest",
     [
@@ -155,26 +175,50 @@ def test_retry_of_created_volume_ignores_capacity(meta_file, capacity):
         pytest.param(CLONE, 3 * SIZE - 20 - 30, id="clone"),
     ],
 )
-def test_retry_of_volume_being_created_only_needs_the_rest(
+def test_retry_of_stopped_volume_only_needs_the_rest(
     meta_file, capacity, physical_sizes, source, rest
 ):
-    # e.g. copying the data without CoW takes longer than a CreateVolume call
+    # e.g. its task ran out of retries and was dropped
     image = meta_file.parent / "disk.img"
     write_meta(meta_file, ready=False, img_file=image.as_posix())
+    image.touch()
     source_meta = meta_file.parent.parent / SOURCE_ID / "disk.meta"
     source_meta.parent.mkdir()
     write_meta(source_meta, ready=True)
+    snapshots = source_meta.parent / "snapshots"
+    temp_snapshot = snapshots / "temp" / f"{VOLUME_ID}-clone-source.img"
+    temp_snapshot.parent.mkdir(parents=True)
+    temp_snapshot.touch()
+    (snapshots / "snap-1.img").touch()
     physical_sizes[image] = 20
-    temp_snapshots = source_meta.parent / "snapshots" / "temp"
-    physical_sizes[temp_snapshots / f"{VOLUME_ID}-clone-source.img"] = 30
+    physical_sizes[temp_snapshot] = 30
 
     capacity(rest)
-    assert create_volume(TaskManager(), source) == grpc.StatusCode.DEADLINE_EXCEEDED
+    task_manager = TaskManager()
+    assert create_volume(task_manager, source) == grpc.StatusCode.DEADLINE_EXCEEDED
+    assert len(task_manager.runs) == 1
 
     capacity(rest - 1)
     task_manager = TaskManager()
     assert create_volume(task_manager, source) == grpc.StatusCode.RESOURCE_EXHAUSTED
     assert task_manager.runs == []
+    # It's not left behind, as the CO may create it elsewhere...
+    assert not meta_file.parent.exists()
+    assert temp_snapshot.exists() == (source == RESTORE)
+    # ...but its source stays
+    assert source_meta.exists()
+    assert (snapshots / "snap-1.img").exists()
+
+
+def test_volume_stopped_before_its_image_is_discarded(meta_file, capacity):
+    # e.g. cloning an in-use volume, which fails before the image is allocated
+    capacity(SIZE - 1)
+    write_meta(meta_file, ready=False)
+    task_manager = TaskManager()
+
+    assert create_volume(task_manager) == grpc.StatusCode.RESOURCE_EXHAUSTED
+    assert task_manager.runs == []
+    assert not meta_file.parent.exists()
 
 
 def test_retry_restarts_volume_left_not_ready(meta_file, capacity):
@@ -189,11 +233,19 @@ def test_retry_restarts_volume_left_not_ready(meta_file, capacity):
     assert len(task_manager.runs) == 1
 
 
-def test_retry_does_not_bring_back_deleted_volume(meta_file, capacity):
+@pytest.mark.parametrize(
+    "free, status",
+    [
+        pytest.param(SIZE, grpc.StatusCode.DEADLINE_EXCEEDED, id="fits"),
+        pytest.param(SIZE - 1, grpc.StatusCode.RESOURCE_EXHAUSTED, id="does-not-fit"),
+    ],
+)
+def test_retry_does_not_bring_back_deleted_volume(meta_file, capacity, free, status):
     # Kept for its snapshots: the GC would remove a volume created over it
-    capacity(SIZE)
+    capacity(free)
     write_meta(meta_file, ready=False, deleted_at=1, gc_at=1)
     task_manager = TaskManager()
 
-    assert create_volume(task_manager) == grpc.StatusCode.DEADLINE_EXCEEDED
+    assert create_volume(task_manager) == status
     assert task_manager.runs == []
+    assert meta_file.exists()
