@@ -17,7 +17,7 @@
 # upstream rebuild is a reviewed PR rather than a silent change.
 
 # registry.access.redhat.com/hi/python:3.14-fips-builder
-FROM registry.access.redhat.com/hi/python:3.14-fips-builder@sha256:213fcccd4e86a663f5aa48099406b910ce95d60858968af1a0f97be7d4a9ab24
+FROM registry.access.redhat.com/hi/python:3.15-fips-builder@sha256:cf24b5dd75d72686eda1fbea0c0144316a7424dc3b8fadd95b02ec8f6a4da1cd
 USER 0
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
