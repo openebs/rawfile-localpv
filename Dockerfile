@@ -30,7 +30,7 @@
 ARG BASE_IMAGE
 
 # registry.access.redhat.com/hi/python:3.14-fips
-FROM registry.access.redhat.com/hi/python:3.14-fips@sha256:6440a8d7c7f8ac513a4c061950ea883c0157e9f9a36e7aca4c3b723782fa7e04 AS runtime
+FROM registry.access.redhat.com/hi/python:3.15-fips@sha256:918e01af8f2574e257f4ea122c8ccd76252977448010e8712682453b85c330db AS runtime
 
 FROM ${BASE_IMAGE} AS builder
 WORKDIR $PYSETUP_PATH
