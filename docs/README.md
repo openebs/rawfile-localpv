@@ -29,6 +29,7 @@ snapshots, cloning, expansion and rich metrics.
 - [StorageClass Configuration](./storageclass.md) — every parameter configurable via StorageClass
 - [Helm Chart Values](../deploy/helm/rawfile-localpv/README.md) — full list of chart values
 - [Monitoring & Metrics](./monitoring.md) — Prometheus metrics reference
+- [FIPS 140-3](./fips.md) — the image's FIPS mode and cryptographic module
 
 ### Internals
 
