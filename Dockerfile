@@ -10,6 +10,7 @@
 #               and the grpcio wheel compiled against the FIPS OpenSSL) plus
 #               the Python deps, the cffi fallocate helper, the protobuf stubs
 #               and the assembled runtime rootfs.
+#   openssl-fips-test - Chainguard's openssl-fips-test, built from BASE_IMAGE.
 #   production- the assembled rootfs, venv and application.
 #
 # Build with .ci/build.sh, which supplies BASE_IMAGE (see .ci/common).
@@ -132,6 +133,17 @@ for b in bash mount umount losetup blkid findmnt blockdev fsfreeze cp \
 done
 EOF
 
+# Chainguard's openssl-fips-test, to check OpenSSL's FIPS mode in the image (e.g. with linux-utils' fips-check). It
+# dlopens libcrypto, and is built on the same Hummingbird publish as the runtime image, so it tests the image's glibc
+# and OpenSSL.
+FROM ${BASE_IMAGE} AS openssl-fips-test
+ADD https://github.com/chainguard-sandbox/openssl-fips-test.git#fd36cce97e189a876dfbf4a6cc2a4b581bfea967 /src
+# linux-utils' patch adds RHEL 9's validated FIPS provider (CMVP #5573) to the certificates it reports.
+ADD https://github.com/openebs/linux-utils.git#97371518f9997785298deb06c1425d1ced6186f0 /linux-utils
+RUN dnf -y -q --setopt=install_weak_deps=0 install patch \
+ && patch -d /src -p1 < /linux-utils/.github/actions/fips-check/openssl-fips-test-rhel.patch \
+ && make -s -C /src
+
 FROM scratch AS production
 COPY --from=builder /rootfs/ /
 
@@ -147,6 +159,7 @@ COPY docker-entrypoint.sh /docker-entrypoint.sh
 # /licenses is where Red Hat container certification expects the image to carry
 # its terms; the directory must exist and hold at least one non-empty file.
 COPY LICENSE /licenses/
+COPY --from=openssl-fips-test /src/openssl-fips-test /usr/local/bin/
 
 # Fail the build if FIPS mode is not active and enforced in the final image.
 RUN python - <<'EOF'
@@ -164,6 +177,8 @@ ssl.create_default_context()
 import grpc
 print("FIPS mode enforced; grpcio", grpc.__version__)
 EOF
+# And with Chainguard's openssl-fips-test: the FIPS provider is available, used by default and blocks HMAC-MD5.
+RUN openssl-fips-test
 
 WORKDIR /rawfile
 
