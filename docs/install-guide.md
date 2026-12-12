@@ -27,6 +27,13 @@ Don't blind upgrade to a potentially breaking version as additional steps may be
 
 We try to do our best to follow [semantic versioning](https://semver.org/), but mistakes can happen. If you encounter any unexpected breaking change from our part, please do let us know!
 
+### Upgrading to v0.16.0
+
+This version introduces the following breaking changes:
+
+- ⚠️ The [REST API server](./architecture.md#rest-api-server-optional) is now disabled by default, as it isn't required for normal operation and considerably increases the controller's memory usage \
+  If you rely on it, re-enable it by setting `capabilities.apiServer.enabled=true`. You may also tune its number of worker processes via `controller.apiServer.workers` (defaults to `4`)
+
 ### Upgrading to v0.15.x
 
 > [!IMPORTANT]
