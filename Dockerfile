@@ -86,6 +86,9 @@ RUN cd $PYSETUP_PATH && \
 # Assemble the runtime rootfs: the runtime image plus the OS tools rawfile
 # needs (sh/bash, mount/umount/losetup/blkid/findmnt/blockdev/fsfreeze, ext4,
 # xfs and btrfs tooling, cp --reflink).
+# The OpenSSL FIPS provider is pinned to the CMVP validated one, module
+# 3.0.7-395c1a240fbfffd8 (#5573): the runtime image ships a later build, rebuilt
+# for CVE-2026-31790 and submitted to NIST, but not validated yet.
 # The builder's dnf repo and releasever must match the runtime rootfs, so fail
 # early if the two pins drifted onto different Hummingbird publishes.
 COPY --from=runtime / /rootfs
@@ -99,7 +102,8 @@ RUN builder="$(. /etc/os-release && echo "$VERSION_ID")" && \
     --releasever="$runtime" \
     --setopt=install_weak_deps=0 \
     --setopt=tsflags=nodocs \
-    install bash coreutils util-linux e2fsprogs xfsprogs btrfs-progs ncurses-libs && \
+    install bash coreutils util-linux e2fsprogs xfsprogs btrfs-progs ncurses-libs \
+      openssl-fips-provider-3.0.7-1.1.hum1 openssl-fips-provider-so-3.0.7-1.1.hum1 && \
     dnf -q -y --installroot=/rootfs remove python3-pip && \
     dnf -q -y --installroot=/rootfs clean all && \
     rm -rf /rootfs/var/cache/dnf /rootfs/var/cache/libdnf5 /rootfs/var/log/dnf* /rootfs/var/log/hawkey* /rootfs/var/lib/dnf && \
