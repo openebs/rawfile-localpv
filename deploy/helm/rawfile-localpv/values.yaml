@@ -11,6 +11,10 @@ global:
     enabled:
     # -- Global override for DNS nameservers used to resolve the analytics endpoint
     gaDnsNameservers:
+  security:
+    fips:
+      # -- Global override for security.fips.enabled
+      enabled:
 
 # -- Image registry for CSI Sidecars
 csiSideCars:
@@ -305,3 +309,9 @@ capabilities:
 tls:
   # -- Skips strict x509 TLS verification when the driver's Kubernetes client talks to the API server if true. Dangerous: do not set to true if you are not sure of the implications
   insecureSkipVerify: false
+
+security:
+  fips:
+    # -- Run the rawfile-localpv containers in FIPS mode, with OpenSSL loading only its FIPS provider, else with
+    # `OPENSSL_CONF` pointing to the image's non-FIPS OpenSSL config. See docs/fips.md
+    enabled: false

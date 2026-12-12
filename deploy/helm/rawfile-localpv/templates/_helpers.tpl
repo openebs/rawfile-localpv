@@ -173,3 +173,15 @@ Concatenates imagepullsecrets and handles different formats (example - secret or
 {{- end -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+OpenSSL config of the rawfile-localpv containers. The image is FIPS-only by default (only the FIPS + base providers),
+and when security.fips.enabled isn't set OPENSSL_CONF points to its openssl-no-fips.cnf instead.
+global.security.fips.enabled takes precedence when set.
+*/}}
+{{- define "rawfile-localpv.fipsEnv" -}}
+{{- $fips := dig "security" "fips" "enabled" nil .Values.global -}}
+{{- if not (kindIs "bool" $fips) }}{{ $fips = .Values.security.fips.enabled }}{{ end -}}
+- name: OPENSSL_CONF
+  value: /etc/pki/tls/openssl{{ if not $fips }}-no-fips{{ end }}.cnf
+{{- end -}}

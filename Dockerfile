@@ -110,6 +110,14 @@ RUN builder="$(. /etc/os-release && echo "$VERSION_ID")" && \
     rm -rf /rootfs/usr/share/locale/* && \
     find /rootfs/usr/lib64/python3.* -name '*.opt-[12].pyc' -delete
 
+# The image runs FIPS-only: openssl.cnf includes /etc/pki/tls/openssl.d, whose
+# fips-provider-enable.cnf loads only the FIPS (+ base) provider with fips=yes.
+# openssl-no-fips.cnf is the same config without that include, used via
+# OPENSSL_CONF when the chart disables FIPS mode.
+RUN grep -qx '\.include /etc/pki/tls/openssl.d' /rootfs/etc/pki/tls/openssl.cnf && \
+    sed '/^\.include \/etc\/pki\/tls\/openssl\.d$/d' /rootfs/etc/pki/tls/openssl.cnf \
+      > /rootfs/etc/pki/tls/openssl-no-fips.cnf
+
 # Make sure the tools rawfile shells out to are present and resolvable.
 RUN chroot /rootfs /bin/bash -eu <<'EOF'
 for b in bash mount umount losetup blkid findmnt blockdev fsfreeze cp \

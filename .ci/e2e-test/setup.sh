@@ -37,5 +37,6 @@ helm upgrade --wait \
 	--values "$SCRIPT_DIR/values.test.yaml" \
 	$CHART
 
-kubectl wait --for=condition=ready pod --all -n openebs
+# Wait on the rollouts, not on all pods, which can include ones being deleted on upgrades
+kubectl rollout status -n openebs deployment,daemonset -l app.kubernetes.io/instance=rawfile-localpv --timeout=5m
 kubectl get pods -n openebs -o wide
