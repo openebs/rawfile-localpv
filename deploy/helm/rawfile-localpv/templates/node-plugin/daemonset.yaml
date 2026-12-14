@@ -66,6 +66,7 @@ spec:
           securityContext:
             privileged: true
           env:
+            {{- include "rawfile-localpv.fipsEnv" . | nindent 12 }}
             - name: PROVISIONER_NAME
               value: "{{ .Values.provisionerName }}"
             - name: CSI_DRIVER__ENDPOINT

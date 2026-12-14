@@ -10,6 +10,7 @@
 #               and the grpcio wheel compiled against the FIPS OpenSSL) plus
 #               the Python deps, the cffi fallocate helper, the protobuf stubs
 #               and the assembled runtime rootfs.
+#   openssl-fips-test - Chainguard's openssl-fips-test, built from BASE_IMAGE.
 #   production- the assembled rootfs, venv and application.
 #
 # Build with .ci/build.sh, which supplies BASE_IMAGE (see .ci/common).
@@ -86,6 +87,9 @@ RUN cd $PYSETUP_PATH && \
 # Assemble the runtime rootfs: the runtime image plus the OS tools rawfile
 # needs (sh/bash, mount/umount/losetup/blkid/findmnt/blockdev/fsfreeze, ext4,
 # xfs and btrfs tooling, cp --reflink).
+# The OpenSSL FIPS provider is pinned to the CMVP validated one, module
+# 3.0.7-395c1a240fbfffd8 (#5573): the runtime image ships a later build, rebuilt
+# for CVE-2026-31790 and submitted to NIST, but not validated yet.
 # The builder's dnf repo and releasever must match the runtime rootfs, so fail
 # early if the two pins drifted onto different Hummingbird publishes.
 COPY --from=runtime / /rootfs
@@ -99,12 +103,21 @@ RUN builder="$(. /etc/os-release && echo "$VERSION_ID")" && \
     --releasever="$runtime" \
     --setopt=install_weak_deps=0 \
     --setopt=tsflags=nodocs \
-    install bash coreutils util-linux e2fsprogs xfsprogs btrfs-progs ncurses-libs && \
+    install bash coreutils util-linux e2fsprogs xfsprogs btrfs-progs ncurses-libs \
+      openssl-fips-provider-3.0.7-1.1.hum1 openssl-fips-provider-so-3.0.7-1.1.hum1 && \
     dnf -q -y --installroot=/rootfs remove python3-pip && \
     dnf -q -y --installroot=/rootfs clean all && \
     rm -rf /rootfs/var/cache/dnf /rootfs/var/cache/libdnf5 /rootfs/var/log/dnf* /rootfs/var/log/hawkey* /rootfs/var/lib/dnf && \
     rm -rf /rootfs/usr/share/locale/* && \
     find /rootfs/usr/lib64/python3.* -name '*.opt-[12].pyc' -delete
+
+# The image runs FIPS-only: openssl.cnf includes /etc/pki/tls/openssl.d, whose
+# fips-provider-enable.cnf loads only the FIPS (+ base) provider with fips=yes.
+# openssl-no-fips.cnf is the same config without that include, used via
+# OPENSSL_CONF when the chart disables FIPS mode.
+RUN grep -qx '\.include /etc/pki/tls/openssl.d' /rootfs/etc/pki/tls/openssl.cnf && \
+    sed '/^\.include \/etc\/pki\/tls\/openssl\.d$/d' /rootfs/etc/pki/tls/openssl.cnf \
+      > /rootfs/etc/pki/tls/openssl-no-fips.cnf
 
 # Make sure the tools rawfile shells out to are present and resolvable.
 RUN chroot /rootfs /bin/bash -eu <<'EOF'
@@ -119,6 +132,17 @@ for b in bash mount umount losetup blkid findmnt blockdev fsfreeze cp \
     fi
 done
 EOF
+
+# Chainguard's openssl-fips-test, to check OpenSSL's FIPS mode in the image (e.g. with linux-utils' fips-check). It
+# dlopens libcrypto, and is built on the same Hummingbird publish as the runtime image, so it tests the image's glibc
+# and OpenSSL.
+FROM ${BASE_IMAGE} AS openssl-fips-test
+ADD https://github.com/chainguard-sandbox/openssl-fips-test.git#fd36cce97e189a876dfbf4a6cc2a4b581bfea967 /src
+# linux-utils' patch adds RHEL 9's validated FIPS provider (CMVP #5573) to the certificates it reports.
+ADD https://github.com/openebs/linux-utils.git#97371518f9997785298deb06c1425d1ced6186f0 /linux-utils
+RUN dnf -y -q --setopt=install_weak_deps=0 install patch \
+ && patch -d /src -p1 < /linux-utils/.github/actions/fips-check/openssl-fips-test-rhel.patch \
+ && make -s -C /src
 
 FROM scratch AS production
 COPY --from=builder /rootfs/ /
@@ -135,6 +159,7 @@ COPY docker-entrypoint.sh /docker-entrypoint.sh
 # /licenses is where Red Hat container certification expects the image to carry
 # its terms; the directory must exist and hold at least one non-empty file.
 COPY LICENSE /licenses/
+COPY --from=openssl-fips-test /src/openssl-fips-test /usr/local/bin/
 
 # Fail the build if FIPS mode is not active and enforced in the final image.
 RUN python - <<'EOF'
@@ -152,6 +177,8 @@ ssl.create_default_context()
 import grpc
 print("FIPS mode enforced; grpcio", grpc.__version__)
 EOF
+# And with Chainguard's openssl-fips-test: the FIPS provider is available, used by default and blocks HMAC-MD5.
+RUN openssl-fips-test
 
 WORKDIR /rawfile
 

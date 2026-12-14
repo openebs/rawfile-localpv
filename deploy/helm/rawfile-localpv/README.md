@@ -58,6 +58,7 @@ Please follow the [install guide](https://github.com/openebs/rawfile-localpv/tre
 | global.imagePullPolicy | string | `""` | Global override for image pull policy |
 | global.imagePullSecrets | list | `[]` | Global image pull secrets (merged with local imagePullSecrets and not overridden) - secret |
 | global.imageRegistry | string | `""` | Global override for image registry |
+| global.security.fips.enabled | string | `nil` | Global override for security.fips.enabled |
 | image.pullPolicy | string | `"IfNotPresent"` | Default image pull policy for node and controller components |
 | image.registry | string | `"docker.io"` | Image registry for rawfile-localpv (can be overridden by global.imageRegistry) |
 | image.repository | string | `"openebs/rawfile-localpv"` | Image repository for rawfile-localpv |
@@ -110,6 +111,7 @@ Please follow the [install guide](https://github.com/openebs/rawfile-localpv/tre
 | node.storagePools | object | `{"default":{"path":"/var/local/openebs/rawfile/default-pool/"}}` | Storage pools configuration |
 | node.tolerations | string | `nil` | Tolerations for node component |
 | provisionerName | string | `"rawfile.csi.openebs.io"` | Name of the registered CSI Driver in the cluster |
+| security.fips.enabled | bool | `false` | Run the rawfile-localpv containers in FIPS mode, with OpenSSL loading only its FIPS provider, else with `OPENSSL_CONF` pointing to the image's non-FIPS OpenSSL config. See docs/fips.md |
 | snapshotClasses[0].deletionPolicy | string | `"Delete"` | Sets deletion policy for snapshots created using this class (Delete or Retain) |
 | snapshotClasses[0].enabled | bool | `true` | Enable or disable SnapshotClass |
 | snapshotClasses[0].isDefault | bool | `false` | Make the snapshot class as default |

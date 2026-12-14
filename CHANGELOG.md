@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added ✨
 
+- FIPS 140-3 mode: Helm chart value `security.fips.enabled` (default `false`) runs the image with OpenSSL loading only the CMVP-validated RHEL 9 OpenSSL FIPS Provider (module `3.0.7-395c1a240fbfffd8`, certificate #5573); see [FIPS 140-3](docs/fips.md)
+- The image ships Chainguard's `openssl-fips-test`, to check OpenSSL's FIPS mode in a running pod; see [FIPS 140-3](docs/fips.md)
 - `Filesystem` volumes are now published read-only when requested (e.g. `readOnly: true` on the pod's `persistentVolumeClaim` volume or on the PV's `csi` source); the volume stays writable for its other publishes on the node ([#515](https://github.com/openebs/rawfile-localpv/issues/515))
 
 ### Fixed 🐛

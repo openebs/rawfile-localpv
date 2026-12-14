@@ -94,7 +94,8 @@ The image is built on Red Hat's Hummingbird FIPS Python images (`registry.access
 and its `-builder` variant): OpenSSL runs with the FIPS provider enforced, and `grpcio` is compiled from source
 against the system OpenSSL (its PyPI wheels bundle a non-FIPS BoringSSL), which is the slow step on a cold cache.
 The runtime image has no shell or package manager, so the OS tools rawfile needs (bash, util-linux, e2fsprogs,
-xfsprogs, btrfs-progs) are added with `dnf --installroot` in the builder stage. Because the image enforces FIPS,
+xfsprogs, btrfs-progs) are added with `dnf --installroot` in the builder stage, along with the CMVP-validated build of
+the OpenSSL FIPS provider (see [FIPS 140-3](./fips.md)). Because the image enforces FIPS,
 any non-security use of MD5/SHA1 in the code must pass `usedforsecurity=False`. Build-only Python dependencies
 (currently `grpcio-tools`, used to generate the protobuf stubs) live in the `build` Poetry group and are removed
 from the venv before it is copied into the image.

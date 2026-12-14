@@ -60,6 +60,7 @@ Full documentation lives in the [docs](./docs/README.md) directory:
 - [StorageClass Configuration](./docs/storageclass.md) — all storage class parameters
 - [Features](./docs/features.md) — capability matrix and deep dives
 - [Monitoring & Metrics](./docs/monitoring.md) — Prometheus metrics reference
+- [FIPS 140-3](./docs/fips.md) — the image's FIPS mode and cryptographic module
 - [Architecture](./docs/architecture.md) — components and volume lifecycle
 - [Helm Chart Values](./deploy/helm/rawfile-localpv/README.md)
 

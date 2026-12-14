@@ -13,6 +13,10 @@ metrics:
 image:
   pullPolicy: Never
 
+security:
+  fips:
+    enabled: true
+
 node:
   defaultFs: ext4
   defaultPool: default
