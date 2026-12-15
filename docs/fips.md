@@ -43,6 +43,22 @@ change (#5573 was formerly #4857). The status above is maintained by hand from
 - The image build fails if `grpcio` isn't linked against the image's OpenSSL, if MD5 is usable for security, or if
   `openssl-fips-test` fails.
 
+## Self-tests
+
+As FIPS 140-3 requires of a validated module, the OpenSSL FIPS provider tests itself:
+
+- When a process loads it, it checks its own integrity (an HMAC-SHA256 of `fips.so`) and runs known-answer tests of its
+  algorithms. If either fails, the provider doesn't load and no cryptography is available, so rawfile-localpv can't
+  make TLS connections.
+- While running, it tests every key pair it generates (pairwise consistency) and continuously health-tests its random
+  number generator.
+
+Red Hat's build embeds the integrity checksum in `fips.so` and has no `fipsmodule.cnf`, so unlike upstream OpenSSL the
+self-tests run every time the provider is loaded, rather than once at install time.
+
+The self-tests only run in FIPS mode: with `security.fips.enabled=false` the FIPS provider isn't loaded, unless the
+host is in FIPS mode (see [Hosts in FIPS mode](#hosts-in-fips-mode)).
+
 ## Enabling FIPS mode
 
 Set it in the Helm chart:

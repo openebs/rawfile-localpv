@@ -22,7 +22,17 @@ fi
 
 CLUSTER_NAME="$(kubectl config current-context)"
 if [[ "$CLUSTER_NAME" =~ ^kind-rawfile.* ]]; then
-	kind load docker-image "$URI" --name "${CLUSTER_NAME#kind-}"
+	if [ -n "${CI_RELEASE_TAG:-}" ]; then
+		# kind load docker-image imports all the platforms of the saved image. With Docker's containerd image store, a
+		# pulled multi-platform image keeps its whole index but only the host platform's layers, so the import fails
+		# (kubernetes-sigs/kind#3795): save only the host platform instead.
+		ARCHIVE="$(mktemp "${RUNNER_TEMP:-/tmp}/rawfile-image.XXXXXX.tar")"
+		trap 'rm -f "$ARCHIVE"' EXIT
+		docker image save --platform "$(docker version -f '{{.Server.Os}}/{{.Server.Arch}}')" -o "$ARCHIVE" "$URI"
+		kind load image-archive "$ARCHIVE" --name "${CLUSTER_NAME#kind-}"
+	else
+		kind load docker-image "$URI" --name "${CLUSTER_NAME#kind-}"
+	fi
 fi
 
 CHART="$SCRIPT_DIR/../../deploy/helm/rawfile-localpv/"
