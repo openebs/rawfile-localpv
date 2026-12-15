@@ -49,4 +49,7 @@ helm upgrade --wait \
 
 # Wait on the rollouts, not on all pods, which can include ones being deleted on upgrades
 kubectl rollout status -n openebs deployment,daemonset -l app.kubernetes.io/instance=rawfile-localpv --timeout=5m
+# A rollout completes while the old pods may still be terminating, so also wait for them to be gone
+timeout 5m sh -c 'while kubectl get pods -n openebs -l app.kubernetes.io/instance=rawfile-localpv \
+	-o jsonpath="{.items[*].metadata.deletionTimestamp}" | grep -q .; do sleep 1; done'
 kubectl get pods -n openebs -o wide
