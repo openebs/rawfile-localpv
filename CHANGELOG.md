@@ -11,17 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added ✨
 
-- FIPS 140-3 mode: Helm chart value `security.fips.enabled` (default `false`) runs the image with OpenSSL loading only the CMVP-validated RHEL 9 OpenSSL FIPS Provider (module `3.0.7-395c1a240fbfffd8`, certificate #5573); see [FIPS 140-3](docs/fips.md)
-- The image ships Chainguard's `openssl-fips-test`, to check OpenSSL's FIPS mode in a running pod; see [FIPS 140-3](docs/fips.md)
-- `Filesystem` volumes are now published read-only when requested (e.g. `readOnly: true` on the pod's `persistentVolumeClaim` volume or on the PV's `csi` source); the volume stays writable for its other publishes on the node ([#515](https://github.com/openebs/rawfile-localpv/issues/515))
-
 ### Fixed 🐛
-
-- Leak on cached gRPC connections between nodes ([#490](https://github.com/openebs/rawfile-localpv/pull/490))
-- Snapshot restore and PVC clone no longer fall back to a full copy on CoW filesystems; the CoW probe now targets the destination directory ([#473](https://github.com/openebs/rawfile-localpv/issues/473))
-- Deleting the last snapshot of a deleted volume now removes the volume's directory and metadata, and `rawfile gc` no longer fails on such volumes ([#292](https://github.com/openebs/rawfile-localpv/issues/292))
-- Expanding a volume now only requires free capacity for the space it adds, not for the volume's whole new size ([#494](https://github.com/openebs/rawfile-localpv/issues/494))
-- Staging a volume no longer fails with "wrong fs type" right after another volume was unstaged on the node: filesystems are detected without blkid's cache, which could report the previous volume's filesystem on the re-used loop device ([#507](https://github.com/openebs/rawfile-localpv/issues/507))
 
 ### Changed ♻️
 
@@ -29,7 +19,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal 🔧
 
+### Known Issues 🚫
+
+- ReadOnly attribute in PVC template not handled for `Block` volumes
+- When using thin provisioning, user must specify the format options preventing `mkfs` from discarding blocks (`-K` for xfs/btrfs, `-E nodiscard` for ext4). Also see this [issue](https://github.com/openebs/rawfile-localpv/issues/295)
+- For ext4, volumes available space might be smaller than intended due to defaulting to reserve 5% of the blocks for privileged users. This can be circumvented via format options (`-m 0`)
+
+---
+
+## [v0.16.0] - 2026-12-15 ⚠️ Breaking Changes
+
+### Added ✨
+
+- `Filesystem` volumes are now published read-only when requested (e.g. `readOnly: true` on the pod's `persistentVolumeClaim` volume or on the PV's `csi` source); the volume stays writable for its other publishes on the node ([#515](https://github.com/openebs/rawfile-localpv/issues/515))
+- Helm chart enforces a minimum upgrade path, refusing to upgrade from installed versions older than the supported minimum ([#426](https://github.com/openebs/rawfile-localpv/pull/426))
+- Standard `app.kubernetes.io` labels on the Helm chart's resources ([#426](https://github.com/openebs/rawfile-localpv/pull/426))
+- Helm config for the number of api-server workers, defaulting to the previous 4 ([#484](https://github.com/openebs/rawfile-localpv/pull/484))
+- Container image now carries the Red Hat/OpenShift certification labels and the license under `/licenses` ([#521](https://github.com/openebs/rawfile-localpv/pull/521))
+- FIPS 140-3 mode: Helm chart value `security.fips.enabled` (default `false`) runs the image with OpenSSL loading only the CMVP-validated RHEL 9 OpenSSL FIPS Provider (module `3.0.7-395c1a240fbfffd8`, certificate #5573); see [FIPS 140-3](docs/fips.md) ([#529](https://github.com/openebs/rawfile-localpv/pull/529))
+- The image ships Chainguard's `openssl-fips-test`, to check OpenSSL's FIPS mode in a running pod; see [FIPS 140-3](docs/fips.md) ([#529](https://github.com/openebs/rawfile-localpv/pull/529))
+
+### Fixed 🐛
+
+- Leak on cached gRPC connections between nodes ([#490](https://github.com/openebs/rawfile-localpv/pull/490))
+- Failed tasks are no longer retried forever, they now stop after `max_retry` ([#459](https://github.com/openebs/rawfile-localpv/pull/459))
+- Task manager only starts on the node plugin, once its startup checks and migrations have completed; a failed startup now exits instead of hanging ([#479](https://github.com/openebs/rawfile-localpv/pull/479))
+- `NodeUnpublishVolume` and `NodeUnstageVolume` are now idempotent, preventing pods from being stuck terminating when the volume is already deleted or nothing is mounted ([#460](https://github.com/openebs/rawfile-localpv/pull/460))
+- `ListSnapshots` now follows the CSI contract: correct pagination tokens, honours the `source_volume_id` and `snapshot_id` filters and skips snapshots still being created ([#478](https://github.com/openebs/rawfile-localpv/pull/478))
+- JSON log records are no longer dropped over an unserializable field ([#475](https://github.com/openebs/rawfile-localpv/issues/475))
+- Missing `namespace` on the Helm chart's namespaced resources ([#441](https://github.com/openebs/rawfile-localpv/pull/441))
+- Invalid YAML rendered for a `VolumeSnapshotClass` with `isDefault: true` ([#437](https://github.com/openebs/rawfile-localpv/issues/437))
+- Snapshot restore and PVC clone no longer fall back to a full copy on CoW filesystems; the CoW probe now targets the destination directory ([#473](https://github.com/openebs/rawfile-localpv/issues/473))
+- Deleting the last snapshot of a deleted volume now removes the volume's directory and metadata, and `rawfile gc` no longer fails on such volumes ([#292](https://github.com/openebs/rawfile-localpv/issues/292))
+- Expanding a volume now only requires free capacity for the space it adds, not for the volume's whole new size ([#494](https://github.com/openebs/rawfile-localpv/issues/494))
+- Staging a volume no longer fails with "wrong fs type" right after another volume was unstaged on the node: filesystems are detected without blkid's cache, which could report the previous volume's filesystem on the re-used loop device ([#507](https://github.com/openebs/rawfile-localpv/issues/507))
+
+### Changed ♻️
+
+- ⚠️ The api-server is now disabled by default, as it isn't required for normal operation and considerably increases the controller's memory usage ([#484](https://github.com/openebs/rawfile-localpv/pull/484))
+- Container image is now built on Red Hat Hummingbird with a FIPS 140-3 capable OpenSSL (FIPS mode is opt-in, see `security.fips.enabled`); pushed images include an SBOM and full provenance attestations ([#462](https://github.com/openebs/rawfile-localpv/pull/462))
+- Analytics are now sent from the node plugin holding the `rawfile-analytics` lease rather than from the controller; the analytics ClusterRole now requires access to `leases` ([#498](https://github.com/openebs/rawfile-localpv/pull/498))
+- Python bytecode is precompiled in the image, reducing each process's memory usage ([#483](https://github.com/openebs/rawfile-localpv/pull/483))
+
+### Removed 🗑️ ⚠️
+
+### Internal 🔧
+
 - Move from Kubernetes official client to LightKube ([#488](https://github.com/openebs/rawfile-localpv/pull/488))
+- Check the image against Red Hat container certification (preflight) in CI ([#521](https://github.com/openebs/rawfile-localpv/pull/521))
+- Smoke tests verify snapshot and clone data ([#468](https://github.com/openebs/rawfile-localpv/pull/468))
+- CI runs the unit tests and Dependabot also upgrades local actions ([#459](https://github.com/openebs/rawfile-localpv/pull/459), [#433](https://github.com/openebs/rawfile-localpv/pull/433))
 
 ### Known Issues 🚫
 
@@ -61,8 +100,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed 🗑️ ⚠️
 
 ### Internal 🔧
-
-- Add Upgrade path inforcement infra for the Helm chart
 
 ### Known Issues 🚫
 
