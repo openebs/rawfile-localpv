@@ -4,6 +4,8 @@ The rawfile-localpv image can run in FIPS 140-3 mode: it's built on Red Hat's Hu
 OpenSSL is the only cryptography provider and is FIPS-only by default. It's off by default in the Helm chart, as in
 previous releases (see [Enabling FIPS mode](#enabling-fips-mode)).
 
+FIPS 140-3 mode is available from rawfile-localpv **v0.16.0**: images of earlier versions don't support it.
+
 > [!IMPORTANT]
 > OpenEBS doesn't run any FIPS 140-3 validation itself, and rawfile-localpv isn't a validated module. We only aim to use
 > FIPS approved algorithms, from modules validated by their vendors (CMVP certificates) where possible.
@@ -68,12 +70,20 @@ helm install rawfile-localpv rawfile-localpv/rawfile-localpv -n openebs --create
   --set security.fips.enabled=true
 ```
 
-`security.fips.enabled` sets `OPENSSL_CONF` on the rawfile-localpv containers:
+`security.fips.enabled` sets `OPENSSL_CONF` on the rawfile-localpv containers, and with FIPS mode passes them
+`--enable-fips=true`:
 
 | Value | Default | Effect |
 |---|---|---|
-| `security.fips.enabled` | `false` | `true`: `OPENSSL_CONF=/etc/pki/tls/openssl.cnf`, the image's FIPS-only default config. `false`: `OPENSSL_CONF=/etc/pki/tls/openssl-no-fips.cnf`, the same config without the `openssl.d` include that enables the FIPS provider, so OpenSSL uses its default provider. |
+| `security.fips.enabled` | `false` | `true`: `OPENSSL_CONF=/etc/pki/tls/openssl.cnf`, the image's FIPS-only default config, and `--enable-fips=true`. `false`: `OPENSSL_CONF=/etc/pki/tls/openssl-no-fips.cnf`, the same config without the `openssl.d` include that enables the FIPS provider, so OpenSSL uses its default provider. |
 | `global.security.fips.enabled` | unset | Takes precedence over `security.fips.enabled` when set, e.g. by an umbrella chart. |
+
+`--enable-fips=true` makes rawfile check OpenSSL's FIPS mode on startup, and exit with an error if it isn't in FIPS
+mode (e.g. if `OPENSSL_CONF` was overridden). Images which don't know the flag fail to start with
+`unrecognized arguments: --enable-fips=true`, rather than possibly running without FIPS mode: e.g. when the chart's
+`image.tag` is pinned to an older version. `--enable-fips=false` likewise checks that OpenSSL isn't in FIPS mode.
+Without the flag, the FIPS mode isn't checked, which is what the chart does when FIPS mode is off, so the chart still
+works with older images then.
 
 With FIPS mode off, the `FIPS` crypto policy still applies to TLS (its protocol versions and cipher suites), as it's
 part of both configs.

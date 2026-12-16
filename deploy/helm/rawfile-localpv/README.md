@@ -111,7 +111,7 @@ Please follow the [install guide](https://github.com/openebs/rawfile-localpv/tre
 | node.storagePools | object | `{"default":{"path":"/var/local/openebs/rawfile/default-pool/"}}` | Storage pools configuration |
 | node.tolerations | string | `nil` | Tolerations for node component |
 | provisionerName | string | `"rawfile.csi.openebs.io"` | Name of the registered CSI Driver in the cluster |
-| security.fips.enabled | bool | `false` | Run the rawfile-localpv containers in FIPS mode, with OpenSSL loading only its FIPS provider, else with `OPENSSL_CONF` pointing to the image's non-FIPS OpenSSL config. See docs/fips.md |
+| security.fips.enabled | bool | `false` | Run the rawfile-localpv containers in FIPS mode, with OpenSSL loading only its FIPS provider, else with `OPENSSL_CONF` pointing to the image's non-FIPS OpenSSL config. In FIPS mode, rawfile is also passed `--enable-fips=true`, so that it fails to start if OpenSSL isn't in FIPS mode. See docs/fips.md |
 | snapshotClasses[0].deletionPolicy | string | `"Delete"` | Sets deletion policy for snapshots created using this class (Delete or Retain) |
 | snapshotClasses[0].enabled | bool | `true` | Enable or disable SnapshotClass |
 | snapshotClasses[0].isDefault | bool | `false` | Make the snapshot class as default |
