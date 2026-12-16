@@ -39,6 +39,9 @@ spec:
           image: {{ include "rawfile-localpv.common.image" (dict "imageRoot" .Values.image "global" .Values.global "chartVersion" .Chart.AppVersion) | quote }}
           imagePullPolicy: {{ default .Values.image.pullPolicy .Values.global.imagePullPolicy }}
           args:
+            {{- if eq (include "rawfile-localpv.fipsEnabled" .) "true" }}
+            - --enable-fips=true
+            {{- end }}
             - api
           ports:
             - containerPort: 8080
@@ -99,6 +102,9 @@ spec:
           image: {{ include "rawfile-localpv.common.image" (dict "imageRoot" .Values.image "global" .Values.global "chartVersion" .Chart.AppVersion) | quote }}
           imagePullPolicy: {{ default .Values.image.pullPolicy .Values.global.imagePullPolicy }}
           args:
+            {{- if eq (include "rawfile-localpv.fipsEnabled" .) "true" }}
+            - --enable-fips=true
+            {{- end }}
             - csi-driver
             - --enable-metrics=false
           env:

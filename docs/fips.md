@@ -1,8 +1,11 @@
 # FIPS 140-3
 
-The rawfile-localpv image can run in FIPS 140-3 mode: it's built on Red Hat's Hummingbird FIPS Python image, where
-OpenSSL is the only cryptography provider and is FIPS-only by default. It's off by default in the Helm chart, as in
-previous releases (see [Enabling FIPS mode](#enabling-fips-mode)).
+The OpenEBS LocalPV-RawFile (rawfile-localpv) image, `docker.io/openebs/rawfile-localpv`, can run in FIPS 140-3 mode:
+it's built on Red Hat's Hummingbird FIPS Python image, where OpenSSL is the only cryptography provider and is FIPS-only
+by default. It's off by default in the Helm chart, as in previous releases (see
+[Enabling FIPS mode](#enabling-fips-mode)).
+
+FIPS 140-3 mode is available from rawfile-localpv **v0.16.0**: images of earlier versions don't support it.
 
 > [!IMPORTANT]
 > OpenEBS doesn't run any FIPS 140-3 validation itself, and rawfile-localpv isn't a validated module. We only aim to use
@@ -10,10 +13,22 @@ previous releases (see [Enabling FIPS mode](#enabling-fips-mode)).
 >
 > **Whether that meets your own compliance requirements is for you/your organization to assess.**
 >
-> The only image OpenEBS builds for FIPS is its own rawfile-localpv. The other images the chart deploys, the Kubernetes
-> CSI sidecars (`csi-provisioner`, `csi-resizer`, `csi-snapshotter`, `snapshot-controller` and
-> `csi-node-driver-registrar` from `registry.k8s.io/sig-storage`), and any other external dependencies aren't covered:
-> their FIPS compliance is the responsibility of you/your organization.
+> Of the images the rawfile-localpv Helm chart deploys, the only one the OpenEBS rawfile-localpv project builds for FIPS
+> is its own image, `docker.io/openebs/rawfile-localpv` (see [Images](#images)). The other images, and any other
+> external dependencies, aren't covered: their FIPS compliance is the responsibility of you/your organization.
+
+## Images
+
+The images the rawfile-localpv Helm chart deploys, from their default registries:
+
+| Image | Runs in | Built by | FIPS 140-3 mode |
+|---|---|---|---|
+| `docker.io/openebs/rawfile-localpv` | node DaemonSet and controller Deployment (CSI driver, and API server when enabled) | OpenEBS rawfile-localpv | yes, with `security.fips.enabled` |
+| `registry.k8s.io/sig-storage/csi-node-driver-registrar` | node DaemonSet | Kubernetes SIG Storage | no |
+| `registry.k8s.io/sig-storage/csi-provisioner` | node DaemonSet | Kubernetes SIG Storage | no |
+| `registry.k8s.io/sig-storage/csi-snapshotter` | node DaemonSet | Kubernetes SIG Storage | no |
+| `registry.k8s.io/sig-storage/snapshot-controller` | node DaemonSet | Kubernetes SIG Storage | no |
+| `registry.k8s.io/sig-storage/csi-resizer` | controller Deployment | Kubernetes SIG Storage | no |
 
 ## Cryptographic module
 
@@ -68,12 +83,20 @@ helm install rawfile-localpv rawfile-localpv/rawfile-localpv -n openebs --create
   --set security.fips.enabled=true
 ```
 
-`security.fips.enabled` sets `OPENSSL_CONF` on the rawfile-localpv containers:
+`security.fips.enabled` sets `OPENSSL_CONF` on the rawfile-localpv containers, and with FIPS mode passes them
+`--enable-fips=true`:
 
 | Value | Default | Effect |
 |---|---|---|
-| `security.fips.enabled` | `false` | `true`: `OPENSSL_CONF=/etc/pki/tls/openssl.cnf`, the image's FIPS-only default config. `false`: `OPENSSL_CONF=/etc/pki/tls/openssl-no-fips.cnf`, the same config without the `openssl.d` include that enables the FIPS provider, so OpenSSL uses its default provider. |
+| `security.fips.enabled` | `false` | `true`: `OPENSSL_CONF=/etc/pki/tls/openssl.cnf`, the image's FIPS-only default config, and `--enable-fips=true`. `false`: `OPENSSL_CONF=/etc/pki/tls/openssl-no-fips.cnf`, the same config without the `openssl.d` include that enables the FIPS provider, so OpenSSL uses its default provider. |
 | `global.security.fips.enabled` | unset | Takes precedence over `security.fips.enabled` when set, e.g. by an umbrella chart. |
+
+`--enable-fips=true` makes rawfile check OpenSSL's FIPS mode on startup, and exit with an error if it isn't in FIPS
+mode (e.g. if `OPENSSL_CONF` was overridden). Images which don't know the flag fail to start with
+`unrecognized arguments: --enable-fips=true`, rather than possibly running without FIPS mode: e.g. when the chart's
+`image.tag` is pinned to an older version. `--enable-fips=false` likewise checks that OpenSSL isn't in FIPS mode.
+Without the flag, the FIPS mode isn't checked, which is what the chart does when FIPS mode is off, so the chart still
+works with older images then.
 
 With FIPS mode off, the `FIPS` crypto policy still applies to TLS (its protocol versions and cipher suites), as it's
 part of both configs.
