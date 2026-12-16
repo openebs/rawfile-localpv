@@ -175,13 +175,31 @@ Concatenates imagepullsecrets and handles different formats (example - secret or
 {{- end -}}
 
 {{/*
+The value of security.fips.<key>: global.security.fips.<key> when set, else security.fips.<key>, else false. Both are
+booleans. Missing maps, e.g. with helm upgrade --reuse-values from a release before these values, count as unset.
+*/}}
+{{- define "rawfile-localpv.fipsValue" -}}
+{{- $v := dig "global" "security" "fips" .key nil .root.Values.AsMap -}}
+{{- if not (kindIs "bool" $v) }}{{ $v = dig "security" "fips" .key false .root.Values.AsMap }}{{ end -}}
+{{- $v -}}
+{{- end -}}
+
+{{/*
+Whether the rawfile-localpv containers run in FIPS 140-3 mode: global.security.fips.enabled, else security.fips.enabled.
+With it, rawfile is also passed --supports-fips=true, so that it fails to start if OpenSSL isn't in FIPS mode, and so
+that images from before the flag was added fail on the unrecognized argument, rather than possibly running without it.
+*/}}
+{{- define "rawfile-localpv.fipsEnabled" -}}
+{{- include "rawfile-localpv.fipsValue" (dict "root" . "key" "enabled") -}}
+{{- end -}}
+
+{{/*
 OpenSSL config of the rawfile-localpv containers. The image is FIPS-only by default (only the FIPS + base providers),
 and when security.fips.enabled isn't set OPENSSL_CONF points to its openssl-no-fips.cnf instead.
 global.security.fips.enabled takes precedence when set.
 */}}
 {{- define "rawfile-localpv.fipsEnv" -}}
-{{- $fips := dig "security" "fips" "enabled" nil .Values.global -}}
-{{- if not (kindIs "bool" $fips) }}{{ $fips = .Values.security.fips.enabled }}{{ end -}}
+{{- $fips := eq (include "rawfile-localpv.fipsEnabled" .) "true" -}}
 - name: OPENSSL_CONF
   value: /etc/pki/tls/openssl{{ if not $fips }}-no-fips{{ end }}.cnf
 {{- end -}}
