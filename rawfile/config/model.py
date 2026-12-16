@@ -249,6 +249,10 @@ class RawFileCmd(
         default=False,
         description="Disables strict x509 TLS verification when talking to the Kubernetes API server if true. Dangerous: do not enable unless you understand the implications",
     )
+    supports_fips: bool | None = Field(
+        default=None,
+        description="Whether rawfile must run with OpenSSL in FIPS 140-3 mode, which is set by OPENSSL_CONF: exits with an error if OpenSSL's FIPS mode doesn't match. Unset, the FIPS mode isn't checked",
+    )
     ga_enabled: bool = Field(
         default=False,
         description="Enable Google Analytics metrics",

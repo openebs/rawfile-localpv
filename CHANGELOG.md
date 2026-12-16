@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added ✨
 
+- `--supports-fips` option, passed as `--supports-fips=true` by the Helm chart with `security.fips.enabled`: rawfile then fails to start if OpenSSL isn't in FIPS mode, and so do images which don't support the option, rather than possibly running without FIPS mode; see [FIPS 140-3](docs/fips.md)
+
 ### Fixed 🐛
 
 ### Changed ♻️
