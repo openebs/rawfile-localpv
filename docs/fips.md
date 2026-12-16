@@ -1,8 +1,9 @@
 # FIPS 140-3
 
-The rawfile-localpv image can run in FIPS 140-3 mode: it's built on Red Hat's Hummingbird FIPS Python image, where
-OpenSSL is the only cryptography provider and is FIPS-only by default. It's off by default in the Helm chart, as in
-previous releases (see [Enabling FIPS mode](#enabling-fips-mode)).
+The OpenEBS LocalPV-RawFile (rawfile-localpv) image, `docker.io/openebs/rawfile-localpv`, can run in FIPS 140-3 mode:
+it's built on Red Hat's Hummingbird FIPS Python image, where OpenSSL is the only cryptography provider and is FIPS-only
+by default. It's off by default in the Helm chart, as in previous releases (see
+[Enabling FIPS mode](#enabling-fips-mode)).
 
 FIPS 140-3 mode is available from rawfile-localpv **v0.16.0**: images of earlier versions don't support it.
 
@@ -10,12 +11,22 @@ FIPS 140-3 mode is available from rawfile-localpv **v0.16.0**: images of earlier
 > OpenEBS doesn't run any FIPS 140-3 validation itself, and rawfile-localpv isn't a validated module. We only aim to use
 > FIPS approved algorithms, from modules validated by their vendors (CMVP certificates) where possible.
 >
-> **Whether that meets your own compliance requirements is for you/your organization to assess.**
->
-> The only image OpenEBS builds for FIPS is its own rawfile-localpv. The other images the chart deploys, the Kubernetes
-> CSI sidecars (`csi-provisioner`, `csi-resizer`, `csi-snapshotter`, `snapshot-controller` and
-> `csi-node-driver-registrar` from `registry.k8s.io/sig-storage`), and any other external dependencies aren't covered:
-> their FIPS compliance is the responsibility of you/your organization.
+> Of the images the rawfile-localpv Helm chart deploys, the only one the OpenEBS rawfile-localpv project builds for FIPS
+> is its own image, `docker.io/openebs/rawfile-localpv` (see [Images](#images)). The other images, and any other
+> external dependencies, aren't covered: their FIPS compliance is the responsibility of you/your organization.
+
+## Images
+
+The images the rawfile-localpv Helm chart deploys, from their default registries:
+
+| Image | Runs in | Built by | FIPS 140-3 mode |
+|---|---|---|---|
+| `docker.io/openebs/rawfile-localpv` | node DaemonSet and controller Deployment (CSI driver, and API server when enabled) | OpenEBS rawfile-localpv | yes, with `security.fips.enabled` |
+| `registry.k8s.io/sig-storage/csi-node-driver-registrar` | node DaemonSet | Kubernetes SIG Storage | no |
+| `registry.k8s.io/sig-storage/csi-provisioner` | node DaemonSet | Kubernetes SIG Storage | no |
+| `registry.k8s.io/sig-storage/csi-snapshotter` | node DaemonSet | Kubernetes SIG Storage | no |
+| `registry.k8s.io/sig-storage/snapshot-controller` | node DaemonSet | Kubernetes SIG Storage | no |
+| `registry.k8s.io/sig-storage/csi-resizer` | controller Deployment | Kubernetes SIG Storage | no |
 
 ## Cryptographic module
 
