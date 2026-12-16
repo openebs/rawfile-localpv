@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 from contextlib import contextmanager
 from enum import Enum
 from pathlib import Path
@@ -172,7 +173,19 @@ def attach_loop(file) -> str:
                 run(f"blockdev --setrw {dev}")
                 return dev
             next_loop()
-            run(f"losetup --direct-io=on -f {file}")
+            try:
+                # LC_ALL=C keeps the errno text below locale-independent
+                run(f"LC_ALL=C losetup --direct-io=on -f {file}")
+            except subprocess.CalledProcessError as e:
+                if b"Invalid argument" not in e.stderr:
+                    raise
+                # the kernel rejects LO_FLAGS_DIRECT_IO with EINVAL when the backing
+                # filesystem can't do direct I/O, e.g. ZFS (issue #532)
+                logger.warning(
+                    "losetup --direct-io=on failed with EINVAL, retrying without direct-io",
+                    file=file,
+                )
+                run(f"losetup -f {file}")
         except Exception as e:
             # todo: add some jitter here?
             last_exception = e
