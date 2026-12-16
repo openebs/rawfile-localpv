@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Two concurrent operations on a volume could both hold its lock, as the lock file was removed on release ([#503](https://github.com/openebs/rawfile-localpv/pull/503))
 - Publishing a `Block` volume again at the same target (e.g. after a kubelet restart) no longer fails with `InvalidDeviceForMountpointError` ([#504](https://github.com/openebs/rawfile-localpv/issues/504))
+- Missing `/dev/loopN` nodes are recreated in containers with a static `/dev`, so unpublishing a volume no longer fails and loop devices no longer leak ([#533](https://github.com/openebs/rawfile-localpv/issues/533))
 
 ### Changed ♻️
 
