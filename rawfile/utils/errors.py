@@ -158,3 +158,12 @@ class UnknownFileTypeError(Exception):
     def __init__(self, path):
         self.path = path
         super().__init__(f"Unknown file type: {path}")
+
+
+class InconsistentReadError(Exception):
+    """Raised when a file changes on every read, e.g. mountinfo under heavy mount load."""
+
+    def __init__(self, path, attempts):
+        self.path = path
+        self.attempts = attempts
+        super().__init__(f"Unable to read {path} consistently after {attempts} reads")

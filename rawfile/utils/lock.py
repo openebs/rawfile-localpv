@@ -8,11 +8,10 @@ from utils.rawfile import lock_file
 
 
 class VolLock:
-    def __init__(self, volume_id, clear_on_release: bool = True, wait: bool = False):
+    def __init__(self, volume_id, wait: bool = False):
         self.path = lock_file(volume_id)
         self.path.touch(exist_ok=True)
         self.file = open(self.path, "a")  # noqa: SIM115  ## We have our own context management
-        self.clear_on_release = clear_on_release
         self.wait = wait
 
     def __enter__(self):
@@ -31,6 +30,7 @@ class VolLock:
             self.file.close()
 
     def __exit__(self, exc_type, exc_val, exc_tb):
+        # The lock file is kept until the volume is destroyed. If it was unlinked here,
+        # a request that has it open could lock the old file while another request
+        # creates and locks a new one.
         self.release()
-        if self.clear_on_release:
-            self.path.unlink(missing_ok=True)

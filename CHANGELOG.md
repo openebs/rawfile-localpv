@@ -11,7 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added ✨
 
+- `ReadWriteOncePod` access mode support: the driver now has the CSI `SINGLE_NODE_MULTI_WRITER` capability, and the node plugin refuses to publish a `ReadWriteOncePod` volume to a second pod ([#502](https://github.com/openebs/rawfile-localpv/issues/502))
+
 ### Fixed 🐛
+
+- Two concurrent operations on a volume could both hold its lock, as the lock file was removed on release ([#503](https://github.com/openebs/rawfile-localpv/pull/503))
 
 ### Changed ♻️
 
