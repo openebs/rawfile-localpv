@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 from contextlib import contextmanager
 from enum import Enum
 from pathlib import Path
@@ -147,6 +148,29 @@ def attached_loops(file: str) -> list[str]:
     return devs
 
 
+# st_dev of filesystems that rejected loop direct I/O (e.g. ZFS); re-checked on restart
+_no_direct_io_devs: set[int] = set()
+
+
+def _losetup(file) -> None:
+    fs_dev = os.stat(file).st_dev
+    if fs_dev in _no_direct_io_devs:
+        run(f"losetup -f {file}")
+        return
+    try:
+        # LC_ALL=C keeps the error text locale-independent
+        run(f"LC_ALL=C losetup --direct-io=on -f {file}")
+    except subprocess.CalledProcessError as e:
+        if b"Invalid argument" not in e.stderr:
+            raise
+        _no_direct_io_devs.add(fs_dev)
+        logger.warning(
+            "Direct I/O unsupported on this filesystem, attaching loops without it",
+            file=file,
+        )
+        run(f"losetup -f {file}")
+
+
 def attach_loop(file) -> str:
     def next_loop():
         loop_file = run("losetup -f", capture_output=True).stdout.decode().strip()
@@ -172,7 +196,7 @@ def attach_loop(file) -> str:
                 run(f"blockdev --setrw {dev}")
                 return dev
             next_loop()
-            run(f"losetup --direct-io=on -f {file}")
+            _losetup(file)
         except Exception as e:
             # todo: add some jitter here?
             last_exception = e
