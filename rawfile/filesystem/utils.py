@@ -6,9 +6,31 @@ from pathlib import Path
 
 from utils.commands import run
 from utils.errors import InconsistentReadError
+from utils.logs import logger
 
 MOUNTINFO = "/proc/self/mountinfo"
 MOUNTINFO_MAX_READS = 10
+
+
+def ensure_loop_node(device: str) -> None:
+    """Create /dev/loopN if missing, e.g. in a static /dev."""
+    match = re.fullmatch(r"/dev/loop(\d+)", device)
+    if match is None or Path(device).exists():
+        return
+    number = match.group(1)
+    try:
+        # the name only matches the minor when loop.max_part=0
+        major, minor = (
+            Path(f"/sys/block/loop{number}/dev").read_text().strip().split(":")
+        )
+    except OSError:
+        major, minor = "7", number
+    try:
+        run(f"mknod {device} b {major} {minor}")
+    except subprocess.CalledProcessError:
+        # a concurrent caller may have created it
+        if not Path(device).exists():
+            logger.warning("Could not create loop device node", device=device)
 
 
 def get_device_fs(device: str) -> str | None:
@@ -40,7 +62,9 @@ def get_device_for_mountpoint(mountpoint: str) -> str | None:
         return None
     # Strip bind-mount subpath notation, "/dev/loop1[/default]" -> "/dev/loop1"
     device = re.sub(r"\[.*\]$", "", source)
-    return Path(device).resolve().as_posix()
+    device = Path(device).resolve().as_posix()
+    ensure_loop_node(device)
+    return device
 
 
 def _unescape_mountinfo(field: str) -> str:
