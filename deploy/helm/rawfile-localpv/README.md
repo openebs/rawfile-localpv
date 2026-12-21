@@ -14,9 +14,9 @@ RawFile Driver Container Storage Interface
 
 Kubernetes: `>= 1.21`
 
-| Repository | Name | Version |
-|------------|------|---------|
-|  | crds | 0.0.1 |
+| Repository | Name | Version | Condition |
+|------------|------|---------|-----------|
+|  | crds | 0.0.1 | crds.enabled |
 
 ## Install and Upgrades
 
