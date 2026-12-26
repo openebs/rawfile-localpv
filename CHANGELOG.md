@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Two concurrent operations on a volume could both hold its lock, as the lock file was removed on release ([#503](https://github.com/openebs/rawfile-localpv/pull/503))
 - Publishing a `Block` volume again at the same target (e.g. after a kubelet restart) no longer fails with `InvalidDeviceForMountpointError` ([#504](https://github.com/openebs/rawfile-localpv/issues/504))
 - Loop devices now fall back to buffered I/O when `losetup --direct-io=on` fails with `EINVAL`, e.g. on ZFS-backed storage with util-linux 2.38+ ([#532](https://github.com/openebs/rawfile-localpv/issues/532))
+- `CreateVolume` retries no longer fail with `RESOURCE_EXHAUSTED` because of the space the volume itself took, and a volume whose creation ran out of task retries is created again instead of staying stuck on `Volume Still Creating...`, or removed before returning `RESOURCE_EXHAUSTED` if it no longer fits ([#495](https://github.com/openebs/rawfile-localpv/issues/495))
 
 ### Changed ♻️
 
