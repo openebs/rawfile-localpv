@@ -3,7 +3,7 @@ import subprocess
 import pytest
 from filesystem import utils as fs_utils
 from utils import rawfile
-from utils.errors import LoopDeviceAttachError
+from utils.errors import LoopDeviceAttachError, LoopNodeRepairError
 
 
 class MissingNodePath:
@@ -46,7 +46,7 @@ def test_ensure_loop_node_uses_sysfs_major_minor(monkeypatch):
     assert commands == ["mknod /dev/loop9999 b 7 16"]
 
 
-def test_ensure_loop_node_creates_missing_node(monkeypatch):
+def test_ensure_loop_node_skips_creation_when_sysfs_unreadable(monkeypatch):
     commands = []
     monkeypatch.setattr(fs_utils, "Path", MissingNodePath)
     monkeypatch.setattr(
@@ -55,9 +55,10 @@ def test_ensure_loop_node_creates_missing_node(monkeypatch):
         lambda cmd, **_: commands.append(cmd) or subprocess.CompletedProcess(cmd, 0),
     )
 
-    fs_utils.ensure_loop_node("/dev/loop9999")
-
-    assert commands == ["mknod /dev/loop9999 b 7 9999"]
+    # guessing the minor risks mknod'ing the wrong device, e.g. a partition
+    # device when loop.max_part > 0
+    assert fs_utils.ensure_loop_node("/dev/loop9999") is False
+    assert commands == []
 
 
 def test_ensure_loop_node_is_noop_when_node_exists(monkeypatch):
@@ -70,8 +71,7 @@ def test_ensure_loop_node_is_noop_when_node_exists(monkeypatch):
     monkeypatch.setattr(fs_utils, "Path", ExistingNodePath)
     monkeypatch.setattr(fs_utils, "run", lambda cmd, **_: commands.append(cmd))
 
-    fs_utils.ensure_loop_node("/dev/loop45")
-
+    assert fs_utils.ensure_loop_node("/dev/loop45") is True
     assert commands == []
 
 
@@ -79,21 +79,21 @@ def test_ensure_loop_node_ignores_non_loop_devices(monkeypatch):
     commands = []
     monkeypatch.setattr(fs_utils, "run", lambda cmd, **_: commands.append(cmd))
 
-    fs_utils.ensure_loop_node("/dev/sda1")
-
+    assert fs_utils.ensure_loop_node("/dev/sda1") is True
     assert commands == []
 
 
-def test_get_device_for_mountpoint_still_answers_when_mknod_fails(monkeypatch):
-    def fake_run(cmd, **_):
-        if cmd.startswith("mknod"):
-            raise subprocess.CalledProcessError(1, cmd)
-        return subprocess.CompletedProcess(
-            cmd, 0, stdout=b"/dev/loop9999\n", stderr=b""
-        )
-
+def test_get_device_for_mountpoint_still_answers_when_node_cannot_be_repaired(
+    monkeypatch,
+):
     monkeypatch.setattr(fs_utils, "Path", MissingNodePath)
-    monkeypatch.setattr(fs_utils, "run", fake_run)
+    monkeypatch.setattr(
+        fs_utils,
+        "run",
+        lambda cmd, **_: subprocess.CompletedProcess(
+            cmd, 0, stdout=b"/dev/loop9999\n", stderr=b""
+        ),
+    )
 
     assert fs_utils.get_device_for_mountpoint("/mnt/vol-1") == "/dev/loop9999"
 
@@ -107,12 +107,12 @@ def test_get_device_for_mountpoint_recreates_missing_loop_node(monkeypatch):
             cmd, 0, stdout=b"/dev/loop9999[/default]\n", stderr=b""
         )
 
-    monkeypatch.setattr(fs_utils, "Path", MissingNodePath)
+    monkeypatch.setattr(fs_utils, "Path", SysfsDevPath)
     monkeypatch.setattr(fs_utils, "run", fake_run)
 
     assert fs_utils.get_device_for_mountpoint("/mnt/vol-1") == "/dev/loop9999"
     assert commands[0].startswith("findmnt")
-    assert "mknod /dev/loop9999 b 7 9999" in commands
+    assert "mknod /dev/loop9999 b 7 16" in commands
 
 
 def test_attached_loops_recreates_missing_loop_node(monkeypatch):
@@ -146,7 +146,7 @@ def test_attached_loops_recreates_missing_loop_node(monkeypatch):
             return backing_by_path[self._path]
 
     monkeypatch.setattr(rawfile, "Path", FakeSysPath)
-    monkeypatch.setattr(fs_utils, "Path", MissingNodePath)
+    monkeypatch.setattr(fs_utils, "Path", SysfsDevPath)
     monkeypatch.setattr(
         fs_utils,
         "run",
@@ -164,7 +164,53 @@ def test_attached_loops_recreates_missing_loop_node(monkeypatch):
     )
 
     assert rawfile.attached_loops(backing_file) == ["/dev/loop9999"]
-    assert "mknod /dev/loop9999 b 7 9999" in created
+    assert "mknod /dev/loop9999 b 7 16" in created
+
+
+def test_attached_loops_raises_when_node_cannot_be_repaired(monkeypatch):
+    backing_file = "/data/vol-1/disk.img"
+    backing_by_path = {"/sys/block/loop9999/loop/backing_file": backing_file + "\n"}
+    losetup_calls = []
+
+    class FakeSysPath:
+        def __init__(self, path):
+            self._path = str(path)
+
+        @property
+        def name(self):
+            return self._path.rsplit("/", 1)[-1]
+
+        @property
+        def parent(self):
+            return FakeSysPath(self._path.rsplit("/", 1)[0])
+
+        def as_posix(self):
+            return self._path
+
+        def glob(self, pattern):
+            assert self._path == "/sys/block" and pattern == "loop*"
+            return [FakeSysPath("/sys/block/loop9999")]
+
+        def __truediv__(self, other):
+            return FakeSysPath(f"{self._path}/{other}")
+
+        def read_text(self, **_):
+            return backing_by_path[self._path]
+
+    monkeypatch.setattr(rawfile, "Path", FakeSysPath)
+    monkeypatch.setattr(fs_utils, "Path", MissingNodePath)
+    monkeypatch.setattr(fs_utils, "run", lambda cmd, **_: None)
+    monkeypatch.setattr(
+        rawfile,
+        "run",
+        lambda cmd, **_: losetup_calls.append(cmd),
+    )
+
+    # losetup -j would silently miss this loop without its node, misreporting
+    # an attached device as detached
+    with pytest.raises(LoopNodeRepairError):
+        rawfile.attached_loops(backing_file)
+    assert losetup_calls == []
 
 
 def test_attach_loop_next_loop_uses_ensure_loop_node(monkeypatch):
@@ -181,9 +227,9 @@ def test_attach_loop_next_loop_uses_ensure_loop_node(monkeypatch):
 
     monkeypatch.setattr(rawfile, "run", fake_run)
     monkeypatch.setattr(fs_utils, "run", fake_run)
-    monkeypatch.setattr(fs_utils, "Path", MissingNodePath)
+    monkeypatch.setattr(fs_utils, "Path", SysfsDevPath)
     monkeypatch.setattr(rawfile, "attached_loops", lambda _: [])
     with pytest.raises(LoopDeviceAttachError):
         rawfile.attach_loop("/data/vol-1/disk.img")
 
-    assert "mknod /dev/loop9999 b 7 9999" in created
+    assert "mknod /dev/loop9999 b 7 16" in created

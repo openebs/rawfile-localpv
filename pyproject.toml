@@ -24,16 +24,20 @@ tldextract = "^5.3.1"
 humanize = "^4.15.0"
 setproctitle = "^1.3.7"
 ipaddress = "^1.0.23"
-fastapi = ">=0.128,<0.166"
-uvicorn = ">=0.40,<0.55"
+fastapi = ">=0.128,<0.169"
+uvicorn = ">=0.40,<0.58"
 uvloop = ">=0.21"
 
 [tool.poetry.scripts]
 rawfile = "rawfile.rawfile:cli"
 
-# Only needed to generate the protobuf/gRPC stubs; not shipped in the image.
+# Only needed to generate the protobuf/gRPC stubs and to build the cffi fallocate
+# helper; not shipped in the image.
 [tool.poetry.group.build.dependencies]
 grpcio-tools = "^1.80.0"
+# cffi needs it to compile the helper on Python >= 3.12. Declared as grpcio-tools
+# stopped depending on it in 1.86.
+setuptools = ">=77.0.1"
 
 [tool.poetry.group.test.dependencies]
 pytest = "^9.0.3"

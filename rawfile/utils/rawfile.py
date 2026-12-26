@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 from contextlib import contextmanager
 from enum import Enum
 from pathlib import Path
@@ -10,7 +11,11 @@ from consts import D_PERMS, F_PERMS, OWNER_UMASK
 from filesystem.utils import ensure_loop_node
 
 from utils.commands import run
-from utils.errors import LoopDeviceAttachError, UnknownFileTypeError
+from utils.errors import (
+    LoopDeviceAttachError,
+    LoopNodeRepairError,
+    UnknownFileTypeError,
+)
 from utils.fallocate import fallocate as linux_fallocate
 from utils.logs import logger
 
@@ -151,12 +156,40 @@ def attached_loops(file: str) -> list[str]:
         except OSError:
             continue
         backing = Path(backing.strip().removesuffix(" (deleted)"))
-        if (backing.parent.name, backing.name) == (target.parent.name, target.name):
-            ensure_loop_node(f"/dev/{loop_dir.name}")
+        # losetup -j would silently miss this loop below without its node,
+        # misreporting an attached device as detached
+        if (backing.parent.name, backing.name) == (
+            target.parent.name,
+            target.name,
+        ) and not ensure_loop_node(f"/dev/{loop_dir.name}"):
+            raise LoopNodeRepairError(f"/dev/{loop_dir.name}")
     out = run(f"losetup -j {file}", capture_output=True, log=False).stdout.decode()
     lines = out.splitlines()
     devs = [line.split(":", 1)[0] for line in lines]
     return devs
+
+
+# st_dev of filesystems that rejected loop direct I/O (e.g. ZFS); re-checked on restart
+_no_direct_io_devs: set[int] = set()
+
+
+def _losetup(file) -> None:
+    fs_dev = os.stat(file).st_dev
+    if fs_dev in _no_direct_io_devs:
+        run(f"losetup -f {file}")
+        return
+    try:
+        # LC_ALL=C keeps the error text locale-independent
+        run(f"LC_ALL=C losetup --direct-io=on -f {file}")
+    except subprocess.CalledProcessError as e:
+        if b"Invalid argument" not in e.stderr:
+            raise
+        _no_direct_io_devs.add(fs_dev)
+        logger.warning(
+            "Direct I/O unsupported on this filesystem, attaching loops without it",
+            file=file,
+        )
+        run(f"losetup -f {file}")
 
 
 def attach_loop(file) -> str:
@@ -181,7 +214,7 @@ def attach_loop(file) -> str:
                 run(f"blockdev --setrw {dev}")
                 return dev
             next_loop()
-            run(f"losetup --direct-io=on -f {file}")
+            _losetup(file)
         except Exception as e:
             # todo: add some jitter here?
             last_exception = e
