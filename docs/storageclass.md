@@ -139,6 +139,20 @@ Pool notes:
   - `subtract-from-total`: the pool may use at most `total - reservedCapacity`…
     effectively "this pool may grow up to `reservedCapacity` less than the disk".
 
+### `blockSize`
+
+- **Values**: `"512"`, `"1024"`, `"2048"` or `"4096"` / unset
+- Logical block (sector) size of the volume's loop device.
+- **Unset (default)**: detected on the node when the volume is created, as the smallest
+  block size its pool's backing storage takes for Direct I/O (e.g. `4096` on disks with
+  4KiB sectors or on ZFS). When it can't be detected, it's left to `losetup` (usually
+  512 bytes).
+- A block size smaller than what the backing storage needs makes the loop device fall
+  back to buffered I/O. Provisioning fails with `INVALID_ARGUMENT` for other values.
+- A volume keeps its block size for its whole life, and volumes cloned or restored from
+  a snapshot take their source volume's, whatever this parameter is. See
+  [Storage Pools § Loop device block size](./user-guide/storage-pools.md#loop-device-block-size).
+
 ## Standard StorageClass fields
 
 | Field | Recommended | Notes |

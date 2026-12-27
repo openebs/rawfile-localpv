@@ -80,3 +80,14 @@ Feature: Basic Functionality
     And we write some data to the mount path
     When we create a pod which mounts the PVC read-only
     Then the read-only pod can read the data but not write to the volume
+
+  Scenario Outline: Volumes use the block size set in their StorageClass
+    When I create a <volume_mode> PVC with <fs_type> and a <block_size> byte block size
+    And a pod which keeps running is created with the above PVC
+    Then the pod sees a <block_size> byte block size
+
+    Examples:
+      | volume_mode | fs_type | block_size |
+      | Filesystem  | xfs     | 4096       |
+      | Filesystem  | ext4    | 512        |
+      | Block       | null    | 4096       |

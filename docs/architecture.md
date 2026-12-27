@@ -93,6 +93,11 @@ with `plain` or `subtract-from-total` semantics — see the
 **physical (allocated) blocks** of backing files, which allows overprovisioning with
 thin volumes.
 
+Each volume's loop device gets the logical block size its pool's backing storage takes
+for Direct I/O, detected on the node when the volume is created unless its StorageClass
+sets `blockSize`. The volume records it in its metadata, and clones and restores inherit
+it from their source volume.
+
 Volume **metadata** (JSON schema per volume, plus the task store `tasks.json`) lives in a
 separate metadata directory (`node.metadataDirPath`, default
 `/var/local/openebs/rawfile/<release>/meta`).
@@ -103,7 +108,7 @@ separate metadata directory (`node.metadataDirPath`, default
 
 1. `csi-provisioner` calls `CreateVolume` on the node plugin of the scheduled node.
 2. Parameters from the StorageClass are parsed (`thinProvision`, `formatOptions`,
-   `copyOnWrite`, `freezeFs`, `storagePool`, fsType).
+   `copyOnWrite`, `freezeFs`, `storagePool`, `blockSize`, fsType).
 3. Pool capacity is checked (cloning requires ≥ 3× the volume size).
 4. The actual creation runs asynchronously through the [Task Manager](./design/taskmanager.md):
    allocate the backing file (thick `fallocate`-style or thin/sparse), apply CoW

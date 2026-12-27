@@ -276,6 +276,8 @@ storageClasses:
     freezeFs: ""
     # -- Sets storage pool used for volumes
     storagePool: ""
+    # -- Sets the logical block size of the volumes' loop devices (`512`, `1024`, `2048` or `4096`). Detected from the storage pool's backing storage by default
+    blockSize: ""
 
 snapshotClasses:
   - # -- Name of the SnapshotClass

@@ -25,6 +25,7 @@ from utils.errors import (
 )
 from utils.logs import GRPCLogger, logger
 from utils.rawfile import (
+    LOOP_BLOCK_SIZES,
     AccessType,
     attach_loop,
     be_absent,
@@ -132,10 +133,11 @@ class RawFileNodeServicer(csi_pb2_grpc.NodeServicer):
 
     @log_grpc_request
     def NodeStageVolume(self, request, context):
-        if not metadata_or(volume_id=request.volume_id).get("ready", False):
+        meta = metadata_or(volume_id=request.volume_id)
+        if not meta.get("ready", False):
             raise VolumeNotReadyError(request.volume_id)
         img_file = utils.rawfile.img_file(request.volume_id)
-        loop_file = attach_loop(img_file)
+        loop_file = attach_loop(img_file, block_size=meta.get("block_size"))
         staging_path = request.staging_target_path
         staging_dev_path = Path(f"{staging_path}/dev")
         be_symlink(path=staging_dev_path, to=loop_file)
@@ -228,6 +230,14 @@ class RawFileControllerServicer(csi_pb2_grpc.ControllerServicer):
                 grpc.StatusCode.INVALID_ARGUMENT,
                 f"Invalid storage pool '{storage_pool}'. Available pools: {list(config.csi_driver.storage_pools.keys())}",
             )
+        block_size = params.get("blocksize")
+        if block_size is not None:
+            if not block_size.isdecimal() or int(block_size) not in LOOP_BLOCK_SIZES:
+                context.abort(
+                    grpc.StatusCode.INVALID_ARGUMENT,
+                    f"Invalid block size '{block_size}'. Supported block sizes: {list(LOOP_BLOCK_SIZES)}",
+                )
+            block_size = int(block_size)
         source_type = None
         source_id = None
         node_name = None
@@ -291,6 +301,7 @@ class RawFileControllerServicer(csi_pb2_grpc.ControllerServicer):
                 copy_on_write,
                 source_type,
                 source_id,
+                block_size,
             )
         start_time = time.time()
         logger.info(

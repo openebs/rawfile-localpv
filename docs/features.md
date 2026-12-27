@@ -9,7 +9,7 @@ A detailed look at what RawFile LocalPV supports today. See the
 | Feature | Status | Notes |
 |---|---|---|
 | Dynamic provisioning | ✅ | `WaitForFirstConsumer`, strict topology, storage-capacity-aware scheduling |
-| Direct I/O | ✅ | Loop devices opened with Direct I/O — near-zero overhead vs. the raw disk |
+| Direct I/O | ✅ | Loop devices opened with Direct I/O — near-zero overhead vs. the raw disk; their [block size](./user-guide/storage-pools.md#loop-device-block-size) is detected from the backing storage |
 | Enforced size limits | ✅ | Enforced by the kernel via the backing file / filesystem size |
 | Access mode `ReadWriteOnce` | ✅ | Pods on the volume's node may share it |
 | Access mode `ReadWriteOncePod` | ✅ | A single pod at a time; needs Kubernetes v1.27+ |

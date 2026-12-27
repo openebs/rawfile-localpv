@@ -19,10 +19,12 @@ from utils.rawfile import (
     fallocate,
     img_file,
     img_size,
+    loop_block_size,
     meta_dir,
     metadata,
     metadata_or,
     patch_metadata,
+    round_up_to_block_size,
     snapshots_dir,
     truncate,
     update_metadata,
@@ -58,7 +60,14 @@ class VolumeManager:
         copy_on_write: bool | None = None,
         source_type: VolumeSource | None = None,
         source_id: str | None = None,
+        block_size: int | None = None,
     ):
+        """Creates the volume's image file, with the source's data if any.
+
+        block_size is the logical block size of the volume's loop device. It's
+        detected from the pool's backing storage when None, but volumes cloned or
+        restored from a snapshot take their source volume's.
+        """
         if source_id and (not source_type):
             raise SourceTypeRequired(source_id)
         snapshot_name = None
@@ -113,6 +122,14 @@ class VolumeManager:
                 snapshots_dir = Path(img_data_dir.joinpath("snapshots"))
                 snapshots_dir.mkdir(exist_ok=True, parents=True)
                 snapshots_dir.joinpath("temp").mkdir(exist_ok=True, parents=True)
+                img_file.touch()
+                if source_volume_id:
+                    # The cloned filesystem may not mount with another block size
+                    block_size = metadata(source_volume_id).get("block_size")
+                elif block_size is None:
+                    # statx only reports the direct I/O alignment of files
+                    block_size = loop_block_size(img_file)
+                size = round_up_to_block_size(size, block_size)
                 patch_metadata(
                     volume_id,
                     storage_pool,
@@ -126,9 +143,9 @@ class VolumeManager:
                         "freezefs": freezefs,
                         "copy_on_write": copy_on_write,
                         "storage_pool": storage_pool,
+                        "block_size": block_size,
                     },
                 )
-                img_file.touch()
                 if snapshot_name and source_volume_id:
                     snapshots = snapshot_manager.list_snapshots(
                         source_volume_id,
@@ -165,7 +182,9 @@ class VolumeManager:
                 snapshot_manager.delete_snapshot(
                     volume_id=source_volume_id, name=snapshot_name, temporary=True
                 )
-        logger.info("Initialized volume", volume_id=volume_id, size=size)
+        logger.info(
+            "Initialized volume", volume_id=volume_id, size=size, block_size=block_size
+        )
 
     def destroy_volume(self, volume_id, dry_run=False):
         def rmdir(path: Path):

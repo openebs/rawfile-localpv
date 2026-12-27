@@ -86,6 +86,46 @@ volumes) supports copy-on-write/reflinks:
 The driver autodetects CoW support per pool; the REST API (`GET /v1/nodes/`) and
 node logs report it per pool.
 
+## Loop device block size
+
+Volumes are attached to loop devices with Direct I/O, which only works when the loop
+device's logical block (sector) size is at least the block size the pool's backing
+storage takes for Direct I/O, e.g. 4096 bytes on disks with 4KiB logical sectors (4Kn) or
+on ZFS. As this may differ between nodes, each volume's block size is detected on its
+node when it's created, the way the kernel's loop driver does: from the Direct I/O
+alignment the backing filesystem reports (`statx`, Linux 6.1+), else from the logical
+block size of the filesystem's device. When neither is known (e.g. ZFS before Linux 6.1),
+it's left to `losetup` (usually 512 bytes).
+
+A StorageClass may set the block size of its volumes instead, with the
+[`blockSize`](../storageclass.md#blocksize) parameter:
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: rawfile-zfs
+provisioner: rawfile.csi.openebs.io
+volumeBindingMode: WaitForFirstConsumer
+parameters:
+  storagePool: zfs
+  blockSize: "4096"
+```
+
+With a block size too small for Direct I/O, the loop device falls back to buffered I/O,
+and the node plugin logs
+`Direct I/O unsupported on this filesystem, attaching loops without it`. Check the block
+size and Direct I/O of an attached volume with `losetup -l -O NAME,BACK-FILE,DIO,LOG-SEC`.
+The backing file of a volume with a block size is rounded up to a multiple of it, as
+`mkfs.xfs` refuses a device that ends with a partial block: a `1G` (10⁹ bytes) volume
+with a 4096-byte block size takes 1000001536 bytes.
+
+A filesystem may not mount on a device with a larger block size than the one it was
+created on, so a volume keeps the block size it was created with, which is stored in its
+metadata, even if its node's storage changes later. Volumes cloned or restored from a
+snapshot take the block size of their source volume, and volumes created before the
+block size was recorded keep `losetup`'s default.
+
 ## Using pools from StorageClasses
 
 Create one StorageClass per tier:

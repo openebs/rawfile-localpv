@@ -117,6 +117,7 @@ Please follow the [install guide](https://github.com/openebs/rawfile-localpv/tre
 | snapshotClasses[0].isDefault | bool | `false` | Make the snapshot class as default |
 | snapshotClasses[0].name | string | `"rawfile-localpv"` | Name of the SnapshotClass |
 | storageClasses[0].allowVolumeExpansion | bool | `true` | volumes are able to expand/resize or not? |
+| storageClasses[0].blockSize | string | `""` | Sets the logical block size of the volumes' loop devices (`512`, `1024`, `2048` or `4096`). Detected from the storage pool's backing storage by default |
 | storageClasses[0].copyOnWrite | string | `""` | Enables CoW on storage class (defaults to autodetect) |
 | storageClasses[0].enabled | bool | `true` | Enable or disable StorageClass |
 | storageClasses[0].formatOptions | list | `[]` | Sets format options for filesystem volumes |
