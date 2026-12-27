@@ -313,5 +313,6 @@ tls:
 security:
   fips:
     # -- Run the rawfile-localpv containers in FIPS mode, with OpenSSL loading only its FIPS provider, else with
-    # `OPENSSL_CONF` pointing to the image's non-FIPS OpenSSL config. See docs/fips.md
+    # `OPENSSL_CONF` pointing to the image's non-FIPS OpenSSL config. In FIPS mode, rawfile is also passed
+    # `--supports-fips=true`, so that it fails to start if OpenSSL isn't in FIPS mode. See docs/fips.md
     enabled: false

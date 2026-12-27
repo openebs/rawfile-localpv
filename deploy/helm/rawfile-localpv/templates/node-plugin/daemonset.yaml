@@ -65,6 +65,11 @@ spec:
           imagePullPolicy: {{ default .Values.image.pullPolicy .Values.global.imagePullPolicy }}
           securityContext:
             privileged: true
+          args:
+          {{- if eq (include "rawfile-localpv.fipsEnabled" .) "true" }}
+            - --supports-fips=true
+          {{- end }}
+            - csi-driver
           env:
             {{- include "rawfile-localpv.fipsEnv" . | nindent 12 }}
             - name: PROVISIONER_NAME

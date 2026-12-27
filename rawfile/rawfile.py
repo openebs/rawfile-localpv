@@ -200,9 +200,19 @@ def csi_driver(config: RawFileCmd):
 
 
 if __name__ == "__main__":
+    import sys
+
     from config import config
+    from utils.fips import check_fips, fips_enabled
 
     init_logging(_format=config.log_format, _level=config.log_level)
+    if config.supports_fips is not None:
+        try:
+            check_fips(config.supports_fips)
+        except RuntimeError as e:
+            logger.error(str(e))
+            sys.exit(1)
+    logger.info("FIPS 140-3", mode=fips_enabled())
     if config.export_openapi:
         import json
 
