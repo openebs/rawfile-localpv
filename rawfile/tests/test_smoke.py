@@ -77,6 +77,11 @@ def test_filesystem_volume_published_read_only():
     """Filesystem volumes are published read-only when requested."""
 
 
+@scenario("smoke.feature", "Volumes use the block size set in their StorageClass")
+def test_volumes_use_storage_class_block_size():
+    """Volumes use the block size set in their StorageClass."""
+
+
 @pytest.fixture(scope="module")
 def cluster():
     # Start deployer
@@ -1085,3 +1090,105 @@ def _(clone_pod):
     """clone PVC should be eventually be deleted."""
     wait_pod_deleted(clone_pod.metadata.name)
     logger.info(f"POD deleted: {clone_pod.metadata.name}")
+
+
+@when(
+    parsers.parse(
+        "I create a {volume_mode} PVC with {fs_type} and a {block_size} byte block size"
+    ),
+    target_fixture="pvc",
+)
+def _(volume_mode, fs_type, block_size):
+    mix = f"bs-{block_size}-{fs_type}-{'fs' if volume_mode == 'Filesystem' else 'blk'}"
+    pvc_name = f"pvc-{mix}"
+    logger.info(f"Creating PVC: {pvc_name}")
+
+    sc_name = f"sc-{mix}"
+    sc = client.V1StorageClass(
+        metadata=client.V1ObjectMeta(name=sc_name),
+        provisioner=provisioner,
+        volume_binding_mode="WaitForFirstConsumer",
+        parameters={"csi.storage.k8s.io/fstype": fs_type, "blockSize": block_size},
+    )
+    stor_v1 = client.StorageV1Api()
+    try:
+        stor_v1.delete_storage_class(name=sc_name)
+    except ApiException as e:
+        if e.status != 404:
+            raise
+    stor_v1.create_storage_class(body=sc)
+
+    pvc = client.V1PersistentVolumeClaim(
+        metadata=client.V1ObjectMeta(name=pvc_name),
+        spec=client.V1PersistentVolumeClaimSpec(
+            access_modes=["ReadWriteOnce"],
+            # 10^9 bytes isn't a multiple of 4096: mkfs.xfs refuses a device which
+            # ends with a partial block, so the volume must be rounded up
+            resources=client.V1VolumeResourceRequirements(requests={"storage": "1G"}),
+            volume_mode=volume_mode,
+            storage_class_name=sc_name,
+        ),
+    )
+    core_v1 = client.CoreV1Api()
+    pvc = core_v1.create_namespaced_persistent_volume_claim(
+        body=pvc, namespace=namespace
+    )
+    yield pvc
+    if not fixture_cleanup():
+        return
+    logger.info(f"Deleting PVC: {pvc_name}")
+    stor_v1.delete_storage_class(name=sc_name)
+    try:
+        core_v1.delete_namespaced_persistent_volume_claim(
+            name=pvc_name, namespace=namespace
+        )
+        wait_pvc_deleted(pvc_name)
+    except ApiException as e:
+        if e.status != 404:
+            raise
+
+
+@when(
+    "a pod which keeps running is created with the above PVC",
+    target_fixture="running_pod",
+)
+def _(pvc):
+    """a pod which keeps running is created with the above PVC."""
+    pod = create_pod(f"running-{pvc.metadata.name}", pvc, True)
+    yield pod
+    if not fixture_cleanup():
+        return
+    name = pod.metadata.name
+    logger.info(f"Deleting POD: {name}")
+    try:
+        client.CoreV1Api().delete_namespaced_pod(name, namespace)
+    except ApiException as e:
+        if e.status != 404:
+            raise
+    wait_pod_deleted(name)
+
+
+@then(parsers.parse("the pod sees a {block_size} byte block size"))
+def _(pvc, running_pod, block_size):
+    """the pod sees a {block_size} byte block size."""
+    pvc_name = pvc.metadata.name
+    pod_name = running_pod.metadata.name
+    wait_pod_running(pod_name)
+    device = (
+        f"$(df /{pvc_name} | tail -n 1 | cut -d' ' -f1)"
+        if pvc.spec.volume_mode == "Filesystem"
+        else f"/dev/{pvc_name}"
+    )
+    out = stream(
+        client.CoreV1Api().connect_get_namespaced_pod_exec,
+        pod_name,
+        namespace,
+        command=["/bin/sh", "-c", f"blockdev --getss {device}"],
+        stderr=True,
+        stdin=False,
+        stdout=True,
+        tty=False,
+    )
+    assert out.strip() == block_size, (
+        f"Pod sees a {out.strip()} byte block size, expected {block_size}"
+    )

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ReadWriteOncePod` access mode support: the driver now has the CSI `SINGLE_NODE_MULTI_WRITER` capability, and the node plugin refuses to publish a `ReadWriteOncePod` volume to a second pod ([#502](https://github.com/openebs/rawfile-localpv/issues/502))
 - `--supports-fips` option, passed as `--supports-fips=true` by the Helm chart with `security.fips.enabled`: rawfile then fails to start if OpenSSL isn't in FIPS mode, and so do images which don't support the option, rather than possibly running without FIPS mode; see [FIPS 140-3](docs/fips.md)
-- Storage pools can set the logical block size of their volumes' loop devices (`blockSize`), so volumes can be attached with Direct I/O on backing storage that requires 4KiB blocks, such as 4Kn disks or ZFS with `ashift=12` ([#500](https://github.com/openebs/rawfile-localpv/issues/500))
+- Volumes' loop devices get the logical block size their pool's backing storage takes for Direct I/O, detected when they're created, or set by the new `blockSize` StorageClass parameter, so they can use Direct I/O on storage that requires 4KiB blocks, such as 4Kn disks or ZFS ([#500](https://github.com/openebs/rawfile-localpv/issues/500))
 
 ### Fixed 🐛
 

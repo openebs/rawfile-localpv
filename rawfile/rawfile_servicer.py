@@ -25,6 +25,7 @@ from utils.errors import (
 )
 from utils.logs import GRPCLogger, logger
 from utils.rawfile import (
+    LOOP_BLOCK_SIZES,
     AccessType,
     attach_loop,
     be_absent,
@@ -229,6 +230,14 @@ class RawFileControllerServicer(csi_pb2_grpc.ControllerServicer):
                 grpc.StatusCode.INVALID_ARGUMENT,
                 f"Invalid storage pool '{storage_pool}'. Available pools: {list(config.csi_driver.storage_pools.keys())}",
             )
+        block_size = params.get("blocksize")
+        if block_size is not None:
+            if not block_size.isdecimal() or int(block_size) not in LOOP_BLOCK_SIZES:
+                context.abort(
+                    grpc.StatusCode.INVALID_ARGUMENT,
+                    f"Invalid block size '{block_size}'. Supported block sizes: {list(LOOP_BLOCK_SIZES)}",
+                )
+            block_size = int(block_size)
         source_type = None
         source_id = None
         node_name = None
@@ -292,6 +301,7 @@ class RawFileControllerServicer(csi_pb2_grpc.ControllerServicer):
                 copy_on_write,
                 source_type,
                 source_id,
+                block_size,
             )
         start_time = time.time()
         logger.info(

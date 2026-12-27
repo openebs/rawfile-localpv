@@ -1,9 +1,98 @@
+import ctypes
+import errno
 import json
 import os
 import subprocess
 from pathlib import Path
 
 from utils.commands import run
+
+SYS_DEV_BLOCK = Path("/sys/dev/block")
+
+STATX_DIOALIGN = 0x2000
+_AT_FDCWD = -100
+
+
+class _StatxTimestamp(ctypes.Structure):
+    _fields_ = (
+        ("tv_sec", ctypes.c_int64),
+        ("tv_nsec", ctypes.c_uint32),
+        ("__reserved", ctypes.c_int32),
+    )
+
+
+class Statx(ctypes.Structure):
+    """struct statx of <linux/stat.h>"""
+
+    _fields_ = (
+        ("stx_mask", ctypes.c_uint32),
+        ("stx_blksize", ctypes.c_uint32),
+        ("stx_attributes", ctypes.c_uint64),
+        ("stx_nlink", ctypes.c_uint32),
+        ("stx_uid", ctypes.c_uint32),
+        ("stx_gid", ctypes.c_uint32),
+        ("stx_mode", ctypes.c_uint16),
+        ("__spare0", ctypes.c_uint16),
+        ("stx_ino", ctypes.c_uint64),
+        ("stx_size", ctypes.c_uint64),
+        ("stx_blocks", ctypes.c_uint64),
+        ("stx_attributes_mask", ctypes.c_uint64),
+        ("stx_atime", _StatxTimestamp),
+        ("stx_btime", _StatxTimestamp),
+        ("stx_ctime", _StatxTimestamp),
+        ("stx_mtime", _StatxTimestamp),
+        ("stx_rdev_major", ctypes.c_uint32),
+        ("stx_rdev_minor", ctypes.c_uint32),
+        ("stx_dev_major", ctypes.c_uint32),
+        ("stx_dev_minor", ctypes.c_uint32),
+        ("stx_mnt_id", ctypes.c_uint64),
+        ("stx_dio_mem_align", ctypes.c_uint32),
+        ("stx_dio_offset_align", ctypes.c_uint32),
+        # The newer fields, up to the 256 bytes the kernel fills
+        ("__spare", ctypes.c_uint64 * 12),
+    )
+
+
+def statx(path, mask: int) -> Statx:
+    """statx(2), which os only has from Python 3.15"""
+    try:
+        libc_statx = ctypes.CDLL(None, use_errno=True).statx
+    except AttributeError:
+        raise OSError(errno.ENOSYS, "libc has no statx", str(path)) from None
+    buf = Statx()
+    if libc_statx(_AT_FDCWD, os.fsencode(path), 0, mask, ctypes.byref(buf)) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(path))
+    return buf
+
+
+def logical_block_size(dev: int) -> int | None:
+    """Returns the logical block size of the block device dev, None when dev isn't
+    one, like the anonymous devices of ZFS, btrfs or tmpfs."""
+    sys_dev = SYS_DEV_BLOCK / f"{os.major(dev)}:{os.minor(dev)}"
+    if (sys_dev / "partition").exists():
+        # A partition has the queue of its disk
+        sys_dev = sys_dev / ".."
+    try:
+        return int((sys_dev / "queue" / "logical_block_size").read_text())
+    except FileNotFoundError:
+        return None
+
+
+def direct_io_alignment(file) -> int | None:
+    """Returns the alignment, in bytes, of direct I/O to file, as the loop driver
+    works it out: what statx reports (Linux 6.1+, on the filesystems that support
+    it), else the logical block size of the device of file's filesystem. None when
+    neither is known."""
+    try:
+        file_statx = statx(file, STATX_DIOALIGN)
+    except OSError:
+        pass
+    else:
+        # The alignments are zeroed when file can't do direct I/O
+        if file_statx.stx_mask & STATX_DIOALIGN and file_statx.stx_dio_mem_align:
+            return file_statx.stx_dio_offset_align
+    return logical_block_size(os.stat(file).st_dev)
 
 
 def statvfs(path):

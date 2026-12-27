@@ -9,7 +9,7 @@ A detailed look at what RawFile LocalPV supports today. See the
 | Feature | Status | Notes |
 |---|---|---|
 | Dynamic provisioning | ✅ | `WaitForFirstConsumer`, strict topology, storage-capacity-aware scheduling |
-| Direct I/O | ✅ | Loop devices opened with Direct I/O — near-zero overhead vs. the raw disk |
+| Direct I/O | ✅ | Loop devices opened with Direct I/O — near-zero overhead vs. the raw disk; their [block size](./user-guide/storage-pools.md#loop-device-block-size) is detected from the backing storage |
 | Enforced size limits | ✅ | Enforced by the kernel via the backing file / filesystem size |
 | Access mode `ReadWriteOnce` | ✅ | Pods on the volume's node may share it |
 | Access mode `ReadWriteOncePod` | ✅ | A single pod at a time; needs Kubernetes v1.27+ |
@@ -22,7 +22,7 @@ A detailed look at what RawFile LocalPV supports today. See the
 | Online/offline shrinking | ❌ | Not supported |
 | Volume snapshots | ✅ | Block-level, node-local (distributed snapshotting); btrfs FS-level snapshots deprecated |
 | Volume cloning | ✅ / 🚧 | Same-node cloning supported; cross-node in progress |
-| Storage pools | ✅ | Multiple named pools per node, capacity reservation, per-SC pool selection, loop device block size |
+| Storage pools | ✅ | Multiple named pools per node, capacity reservation, per-SC pool selection |
 | Volume metrics | ✅ | Prometheus, per node / pool / volume — see [Monitoring](./monitoring.md) |
 | REST API | ✅ (optional) | Nodes/pools/volumes/tasks introspection |
 | Capacity tracking | ✅ | `CSIStorageCapacity` published per node/pool |
@@ -84,10 +84,7 @@ free pool capacity during the copy.
 Multiple independent pools per node (e.g. an NVMe pool and an HDD pool), each on its own
 backing filesystem, each with its own capacity reservation policy. StorageClasses select
 a pool via the `storagePool` parameter, enabling storage tiering. See
-[StorageClass Configuration](./storageclass.md#storagepool). Pools on backing storage
-that can't do Direct I/O with 512-byte blocks (4Kn disks, ZFS with `ashift=12`) can set
-the [block size](./user-guide/storage-pools.md#loop-device-block-size) of their volumes'
-loop devices.
+[StorageClass Configuration](./storageclass.md#storagepool).
 
 ### Observability
 

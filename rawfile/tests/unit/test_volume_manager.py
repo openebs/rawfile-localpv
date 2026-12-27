@@ -1,5 +1,6 @@
 import json
 import shutil
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -88,7 +89,7 @@ def test_gc_removes_deleted_volume_once_snapshots_are_gone(volume):
 
 @pytest.fixture
 def pools(tmp_path, monkeypatch):
-    """A pool leaving the loop devices' block size to losetup, and one using 4096."""
+    """Two pools, with the block sizes detected from their backing storage."""
     monkeypatch.setattr(
         config,
         "csi_driver",
@@ -96,14 +97,20 @@ def pools(tmp_path, monkeypatch):
             metadata_dir=tmp_path / "meta",
             default_pool="default",
             storage_pools={
-                "default": SimpleNamespace(path=tmp_path / "default", block_size=None),
-                "zfs": SimpleNamespace(path=tmp_path / "zfs", block_size=4096),
+                "default": SimpleNamespace(path=tmp_path / "default"),
+                "zfs": SimpleNamespace(path=tmp_path / "zfs"),
             },
         ),
     )
     for pool in config.csi_driver.storage_pools.values():
         pool.path.mkdir()
     monkeypatch.setattr(rawfile, "update_permissions", lambda *_: None)
+    detected = {"default": 512, "zfs": 4096}
+    monkeypatch.setattr(
+        volume_manager_module,
+        "loop_block_size",
+        lambda file: detected[Path(file).parent.parent.name],
+    )
 
     # Snapshots and restores copy the image, as cp does without CoW
     def create_snapshot(volume_id, name, temporary=False, **_):
@@ -116,6 +123,7 @@ def pools(tmp_path, monkeypatch):
 
     monkeypatch.setattr(snapshot_manager, "create_snapshot", create_snapshot)
     monkeypatch.setattr(snapshot_manager, "restore_snapshot", restore_snapshot)
+    return detected
 
 
 def create_volume(volume_id, storage_pool, size=4096, **kwargs):
@@ -125,15 +133,33 @@ def create_volume(volume_id, storage_pool, size=4096, **kwargs):
     return rawfile.metadata(volume_id)
 
 
-@pytest.mark.parametrize("storage_pool,block_size", [("default", None), ("zfs", 4096)])
-def test_create_volume_records_pool_block_size(pools, storage_pool, block_size):
+@pytest.mark.parametrize("storage_pool,block_size", [("default", 512), ("zfs", 4096)])
+def test_create_volume_records_detected_block_size(pools, storage_pool, block_size):
     meta = create_volume("pvc-new", storage_pool)
 
     assert meta["ready"]
     assert meta["block_size"] == block_size
 
 
-@pytest.mark.parametrize("storage_pool,image_size", [("default", 5000), ("zfs", 8192)])
+def test_create_volume_without_detected_block_size(pools):
+    pools["default"] = None
+
+    meta = create_volume("pvc-new", "default", size=5000)
+
+    assert meta["ready"]
+    assert meta["block_size"] is None
+    assert meta["size"] == 5000
+    assert rawfile.img_file("pvc-new").stat().st_size == 5000
+
+
+@pytest.mark.parametrize("storage_pool,block_size", [("default", 4096), ("zfs", 512)])
+def test_create_volume_records_requested_block_size(pools, storage_pool, block_size):
+    meta = create_volume("pvc-new", storage_pool, block_size=block_size)
+
+    assert meta["block_size"] == block_size
+
+
+@pytest.mark.parametrize("storage_pool,image_size", [("default", 5120), ("zfs", 8192)])
 def test_create_volume_rounds_up_to_block_size(pools, storage_pool, image_size):
     # mkfs.xfs refuses a loop device which ends with a partial block
     meta = create_volume("pvc-new", storage_pool, size=5000)
@@ -151,7 +177,8 @@ def test_cloned_volume_keeps_source_block_size(
     pools, source_pool, storage_pool, block_size, source_type
 ):
     # The source's filesystem was created for the source's block size, whatever
-    # the block size of the pool the clone is created in is
+    # the block size detected or requested for the clone is
+    pools[source_pool] = block_size
     create_volume("pvc-source", source_pool)
     source_id = "pvc-source"
     if source_type == VolumeSource.snapshot:
@@ -159,7 +186,11 @@ def test_cloned_volume_keeps_source_block_size(
         source_id = f"pvc-source/{SNAPSHOT}"
 
     meta = create_volume(
-        "pvc-clone", storage_pool, source_type=source_type, source_id=source_id
+        "pvc-clone",
+        storage_pool,
+        source_type=source_type,
+        source_id=source_id,
+        block_size=2048,
     )
 
     assert meta["ready"]

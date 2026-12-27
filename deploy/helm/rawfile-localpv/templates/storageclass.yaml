@@ -24,6 +24,9 @@ parameters:
   {{- with $class.storagePool }}
   storagePool: {{ . }}
   {{- end }}
+  {{- with $class.blockSize }}
+  blockSize: {{ . | toString | quote }}
+  {{- end }}
 ---
 {{- end }}
 {{- end }}

@@ -10,6 +10,7 @@ from config import config
 from consts import D_PERMS, F_PERMS, OWNER_UMASK
 
 from utils.commands import run
+from utils.devices import direct_io_alignment
 from utils.errors import LoopDeviceAttachError, UnknownFileTypeError
 from utils.fallocate import fallocate as linux_fallocate
 from utils.logs import logger
@@ -148,6 +149,23 @@ def attached_loops(file: str) -> list[str]:
     return devs
 
 
+# Logical block sizes of loop devices, up to the page size of most systems
+LOOP_BLOCK_SIZES = (512, 1024, 2048, 4096)
+
+
+def loop_block_size(file) -> int | None:
+    """Returns the smallest logical block size with which a loop device of file
+    can do direct I/O to it, as required by the storage backing file. Capped to
+    4096: ZFS reports its recordsize, but only needs page aligned direct I/O.
+    None when it can't be detected, leaving it to losetup."""
+    alignment = direct_io_alignment(file)
+    if not alignment:
+        return None
+    return next(
+        (size for size in LOOP_BLOCK_SIZES if size >= alignment), LOOP_BLOCK_SIZES[-1]
+    )
+
+
 def round_up_to_block_size(size: int, block_size: int | None) -> int:
     """Rounds size up to a multiple of block_size, so that the loop device of an
     image of that size doesn't end with a partial block, which mkfs.xfs refuses."""
@@ -156,14 +174,15 @@ def round_up_to_block_size(size: int, block_size: int | None) -> int:
     return (size + block_size - 1) // block_size * block_size
 
 
-# st_dev of filesystems that rejected loop direct I/O (e.g. ZFS); re-checked on restart
-_no_direct_io_devs: set[int] = set()
+# st_dev of filesystems that rejected loop direct I/O, with the block size it was
+# tried with: ZFS rejects 512 but may take 4096. Re-checked on restart
+_no_direct_io: set[tuple[int, int | None]] = set()
 
 
 def _losetup(file, block_size: int | None = None) -> None:
     options = f"--sector-size {block_size} " if block_size else ""
     fs_dev = os.stat(file).st_dev
-    if fs_dev in _no_direct_io_devs:
+    if (fs_dev, block_size) in _no_direct_io:
         run(f"losetup {options}-f {file}")
         return
     try:
@@ -172,10 +191,11 @@ def _losetup(file, block_size: int | None = None) -> None:
     except subprocess.CalledProcessError as e:
         if b"Invalid argument" not in e.stderr:
             raise
-        _no_direct_io_devs.add(fs_dev)
+        _no_direct_io.add((fs_dev, block_size))
         logger.warning(
             "Direct I/O unsupported on this filesystem, attaching loops without it",
             file=file,
+            block_size=block_size,
         )
         run(f"losetup {options}-f {file}")
 
