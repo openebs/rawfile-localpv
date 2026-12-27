@@ -19,6 +19,7 @@ Rawfile is a sub-project of [OpenEBS][github-openebs], so don't forget to checko
     - [Official helm package](#official-helm-package)
     - [Local](#local)
   - [Testing](#testing)
+    - [Unit tests](#unit-tests)
     - [BDD tests](#bdd-tests)
     - [E2E tests](#e2e-tests)
   - [Commiting Code](#commiting-code)
@@ -374,8 +375,25 @@ rawfile-localpv-node-8xscw     5/5     Running   0          26s   10.244.1.2   r
 
 There are a few different types of tests used in rawfile-localpv:
 
+- Unit tests
 - BDD smoke tests
 - K8s E2E tests
+
+### Unit tests
+
+The unit tests don't need a Kubernetes cluster or root privileges, so they're a quick way to check your changes.
+
+To run them, use the following script from within the development shell:
+
+```console
+> .ci/unit.sh
+```
+
+Any extra arguments are passed to `pytest`. For example, to run only the tests matching `attach_loop`:
+
+```console
+> .ci/unit.sh -k attach_loop
+```
 
 ### BDD tests
 
