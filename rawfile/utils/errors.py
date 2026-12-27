@@ -160,6 +160,14 @@ class UnknownFileTypeError(Exception):
         super().__init__(f"Unknown file type: {path}")
 
 
+class LoopNodeRepairError(Exception):
+    """Raised when a loop device's /dev node is missing and could not be recreated."""
+
+    def __init__(self, device):
+        self.device = device
+        super().__init__(f"Could not recreate missing node for {device}")
+
+
 class InconsistentReadError(Exception):
     """Raised when a file changes on every read, e.g. mountinfo under heavy mount load."""
 

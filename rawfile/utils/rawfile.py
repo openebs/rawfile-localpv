@@ -8,9 +8,14 @@ from typing import Any
 
 from config import config
 from consts import D_PERMS, F_PERMS, OWNER_UMASK
+from filesystem.utils import ensure_loop_node
 
 from utils.commands import run
-from utils.errors import LoopDeviceAttachError, UnknownFileTypeError
+from utils.errors import (
+    LoopDeviceAttachError,
+    LoopNodeRepairError,
+    UnknownFileTypeError,
+)
 from utils.fallocate import fallocate as linux_fallocate
 from utils.logs import logger
 
@@ -142,6 +147,22 @@ def fallocate(img_file, size):
 
 
 def attached_loops(file: str) -> list[str]:
+    # losetup -j and -d need the /dev node. Match the last two path components, as
+    # a loop attached from another mount namespace records a different path.
+    target = Path(file)
+    for loop_dir in Path("/sys/block").glob("loop*"):
+        try:
+            backing = (loop_dir / "loop" / "backing_file").read_text(errors="replace")
+        except OSError:
+            continue
+        backing = Path(backing.strip().removesuffix(" (deleted)"))
+        # losetup -j would silently miss this loop below without its node,
+        # misreporting an attached device as detached
+        if (backing.parent.name, backing.name) == (
+            target.parent.name,
+            target.name,
+        ) and not ensure_loop_node(f"/dev/{loop_dir.name}"):
+            raise LoopNodeRepairError(f"/dev/{loop_dir.name}")
     out = run(f"losetup -j {file}", capture_output=True, log=False).stdout.decode()
     lines = out.splitlines()
     devs = [line.split(":", 1)[0] for line in lines]
@@ -174,10 +195,7 @@ def _losetup(file) -> None:
 def attach_loop(file) -> str:
     def next_loop():
         loop_file = run("losetup -f", capture_output=True).stdout.decode().strip()
-        if not Path(loop_file).exists():
-            pfx_len = len("/dev/loop")
-            loop_dev_id = loop_file[pfx_len:]
-            run(f"mknod {loop_file} b 7 {loop_dev_id}")
+        ensure_loop_node(loop_file)
         return loop_file
 
     # if multiple pods are getting staged at the same time, and there's not enough loop nodes, then we
