@@ -75,5 +75,6 @@ class XFS(FileSystemBase):
                     device=self.device,
                 )
                 return
+            raise FileSystemUnFreezeError.from_exc(e, self.__filesystem__)
         except Exception as e:
             raise FileSystemUnFreezeError.from_exc(e, self.__filesystem__)
